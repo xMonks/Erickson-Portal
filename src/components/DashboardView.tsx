@@ -328,13 +328,21 @@ export default function DashboardView({ currentUser = 'admin' }: DashboardViewPr
   const availableBatches = useMemo(() => {
     const batches = new Set<string>();
     participants.forEach(p => {
-      if (p.batchNumber) batches.add(p.batchNumber);
+      if (
+        p.batchNumber &&
+        (selectedProgramCategory === 'all' ||
+          normalizeProgramCategory(p.programCategory) === selectedProgramCategory)
+      ) {
+        batches.add(p.batchNumber);
+      }
     });
-    roiData.batches.forEach(b => {
-      if (b.id) batches.add(b.id);
-    });
+    if (selectedProgramCategory === 'all' || selectedProgramCategory === DEFAULT_PROGRAM_CATEGORY) {
+      roiData.batches.forEach(b => {
+        if (b.id) batches.add(b.id);
+      });
+    }
     return Array.from(batches).sort((a, b) => parseInt(a) - parseInt(b));
-  }, [participants, roiData.batches]);
+  }, [participants, roiData.batches, selectedProgramCategory]);
 
   const availableProgramCategories = useMemo(() => {
     const categories = new Set<string>([DEFAULT_PROGRAM_CATEGORY]);

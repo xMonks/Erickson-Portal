@@ -972,10 +972,14 @@ export default function ParticipantsView({ currentUser = 'admin' }: Participants
           let failedCount = 0;
           const errorMessages: string[] = [];
           
-          // Create a map of existing emails to IDs for upsert
-          const emailToIdMap = new Map<string, string>();
+          // Create a map of existing (email + programCategory) to IDs for upsert
+          // so participants enrolled in multiple programs (e.g. TASC Essentials & TASC Advanced) stay separate
+          const emailProgramToIdMap = new Map<string, string>();
           participants.forEach(p => {
-            if (p.email) emailToIdMap.set(p.email.toLowerCase().trim(), p.id);
+            if (p.email) {
+              const key = `${p.email.toLowerCase().trim()}::${normalizeProgramCategory(p.programCategory).toLowerCase()}`;
+              emailProgramToIdMap.set(key, p.id);
+            }
           });
           
           for (let i = 0; i < records.length; i += batchSize) {
@@ -1040,11 +1044,13 @@ export default function ParticipantsView({ currentUser = 'admin' }: Participants
 
               const emailKey = email.toLowerCase();
               const validFields = extractValidFields(record);
+              const targetProgramKey = normalizeProgramCategory(validFields.programCategory).toLowerCase();
+              const upsertKey = `${emailKey}::${targetProgramKey}`;
               
-              if (emailToIdMap.has(emailKey)) {
+              if (emailProgramToIdMap.has(upsertKey)) {
                 // Update existing
                 if (importConfig.updateExisting) {
-                  const existingId = emailToIdMap.get(emailKey)!;
+                  const existingId = emailProgramToIdMap.get(upsertKey)!;
                   const docRef = doc(db, 'participants', existingId);
                   
                   // For updates, it's a bit harder to update remaining amount directly if we don't fetch first. 

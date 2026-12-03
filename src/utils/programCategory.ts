@@ -2,6 +2,7 @@ export const DEFAULT_PROGRAM_CATEGORY = 'TASC Essentials';
 
 export const PROGRAM_CATEGORY_OPTIONS = [
   'TASC Essentials',
+  'TASC Advanced',
   'TASC Part I',
   'TASC Part II',
   'TASC Full (Part I - IV)',

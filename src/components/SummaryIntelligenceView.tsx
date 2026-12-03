@@ -213,13 +213,21 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
   const availableBatches = useMemo(() => {
     const batches = new Set<string>();
     participants.forEach((p) => {
-      if (p.batchNumber) batches.add(p.batchNumber);
+      if (
+        p.batchNumber &&
+        (selectedProgramCategory === 'all' ||
+          normalizeProgramCategory(p.programCategory) === selectedProgramCategory)
+      ) {
+        batches.add(p.batchNumber);
+      }
     });
-    roiBatches.forEach((b) => {
-      if (b.id) batches.add(b.id);
-    });
+    if (selectedProgramCategory === 'all' || selectedProgramCategory === DEFAULT_PROGRAM_CATEGORY) {
+      roiBatches.forEach((b) => {
+        if (b.id) batches.add(b.id);
+      });
+    }
     return Array.from(batches).sort((a, b) => (parseInt(a) || 0) - (parseInt(b) || 0));
-  }, [participants, roiBatches]);
+  }, [participants, roiBatches, selectedProgramCategory]);
 
   const availableProgramCategories = useMemo(() => {
     const categories = new Set<string>([DEFAULT_PROGRAM_CATEGORY]);
@@ -533,36 +541,81 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
 
   // Chronological batches for the active report period (respecting year, FY, quarter, schedule & batch filters)
   const yearlyReportBatches = useMemo(() => {
-    return roiBatches
-      .filter((b) => {
-        if (!b.startDate) return false;
-        const yr = b.startDate.split('-')[0];
+    const configured = roiBatches.filter((b) => {
+      if (!b.startDate) return false;
+      const yr = b.startDate.split('-')[0];
 
-        if (activeReportPeriod.type === 'fy') {
-          if (getFinancialYearFromDate(b.startDate) !== activeReportPeriod.value) return false;
-        } else {
-          if (yr !== activeReportPeriod.value) return false;
-        }
+      if (activeReportPeriod.type === 'fy') {
+        if (getFinancialYearFromDate(b.startDate) !== activeReportPeriod.value) return false;
+      } else {
+        if (yr !== activeReportPeriod.value) return false;
+      }
 
-        if (selectedYear !== 'all' && yr !== selectedYear) return false;
-        if (selectedFinancialYear !== 'all' && getFinancialYearFromDate(b.startDate) !== selectedFinancialYear) {
-          return false;
-        }
+      if (selectedYear !== 'all' && yr !== selectedYear) return false;
+      if (selectedFinancialYear !== 'all' && getFinancialYearFromDate(b.startDate) !== selectedFinancialYear) {
+        return false;
+      }
 
-        if (selectedQuarters.length > 0) {
-          const q = getQuarterFromDate(b.startDate);
-          if (!q || !selectedQuarters.includes(q)) return false;
-        }
+      if (selectedQuarters.length > 0) {
+        const q = getQuarterFromDate(b.startDate);
+        if (!q || !selectedQuarters.includes(q)) return false;
+      }
 
-        if (selectedSchedule === 'weekend' && !isWeekendBatch(b.id)) return false;
-        if (selectedSchedule === 'weekday' && isWeekendBatch(b.id)) return false;
+      if (selectedSchedule === 'weekend' && !isWeekendBatch(b.id)) return false;
+      if (selectedSchedule === 'weekday' && isWeekendBatch(b.id)) return false;
 
-        if (selectedBatch !== 'all' && b.id !== selectedBatch) return false;
+      if (selectedBatch !== 'all' && b.id !== selectedBatch) return false;
 
-        return true;
-      })
-      .sort((a, b) => (parseInt(a.id) || 0) - (parseInt(b.id) || 0));
-  }, [roiBatches, activeReportPeriod, selectedYear, selectedFinancialYear, selectedQuarters, selectedSchedule, selectedBatch]);
+      if (
+        selectedProgramCategory !== 'all' &&
+        selectedProgramCategory !== DEFAULT_PROGRAM_CATEGORY &&
+        !availableBatches.includes(b.id)
+      ) {
+        return false;
+      }
+
+      return true;
+    });
+
+    if (
+      selectedProgramCategory !== 'all' &&
+      selectedProgramCategory !== DEFAULT_PROGRAM_CATEGORY &&
+      selectedYear === 'all' &&
+      selectedFinancialYear === 'all' &&
+      selectedQuarters.length === 0
+    ) {
+      const configuredIds = new Set(configured.map((b) => b.id));
+      const synthetic = availableBatches
+        .filter((batchId) => {
+          if (configuredIds.has(batchId)) return false;
+          if (selectedSchedule === 'weekend' && !isWeekendBatch(batchId)) return false;
+          if (selectedSchedule === 'weekday' && isWeekendBatch(batchId)) return false;
+          if (selectedBatch !== 'all' && batchId !== selectedBatch) return false;
+          return true;
+        })
+        .map((batchId) => ({
+          id: batchId,
+          name: `Batch ${batchId}`,
+          startDate: '',
+          marketingBudget: 0,
+          revenuePerSeat: 0,
+          conversions: { Google: 0, Youtube: 0, Whatsapp: 0, Meta: 0, Linkedin: 0, Openai: 0, OTT: 0 },
+        }));
+      return [...configured, ...synthetic].sort((a, b) => (parseInt(a.id) || 0) - (parseInt(b.id) || 0));
+    }
+
+    return configured.sort((a, b) => (parseInt(a.id) || 0) - (parseInt(b.id) || 0));
+  }, [
+    roiBatches,
+    activeReportPeriod,
+    selectedYear,
+    selectedFinancialYear,
+    selectedQuarters,
+    selectedSchedule,
+    selectedBatch,
+    selectedProgramCategory,
+    availableBatches,
+  ]);
 
   // Lead Owner-wise yearly report data
   const leadOwnerYearlyReport = useMemo(() => {
