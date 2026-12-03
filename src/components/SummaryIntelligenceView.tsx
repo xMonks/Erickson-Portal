@@ -132,6 +132,7 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
   const [showAllBatches, setShowAllBatches] = useState(false);
   const [expandedBatchIds, setExpandedBatchIds] = useState<string[]>(['68']);
   const [reportPeriod, setReportPeriod] = useState<string>('fy:2026-27');
+  const [yearlyTrackFilter, setYearlyTrackFilter] = useState<'all' | 'essentials' | 'advanced' | 'weekend'>('all');
   const [expandedOwnerNames, setExpandedOwnerNames] = useState<string[]>([]);
   const [roiBatches, setRoiBatches] = useState<any[]>(DEFAULT_BATCH_RECORDS);
 
@@ -141,7 +142,8 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
     selectedQuarters.length > 0 ||
     selectedSchedule !== 'all' ||
     selectedBatch !== 'all' ||
-    selectedProgramCategory !== 'all';
+    selectedProgramCategory !== 'all' ||
+    yearlyTrackFilter !== 'all';
 
   const handleResetFilters = () => {
     setSelectedFinancialYear('2026-27');
@@ -150,6 +152,7 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
     setSelectedSchedule('all');
     setSelectedBatch('all');
     setSelectedProgramCategory('all');
+    setYearlyTrackFilter('all');
   };
 
   useEffect(() => {
@@ -696,7 +699,10 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
     const cohorts: ReportCohort[] = [];
 
     // 1. Configured ROI cohorts (TASC Essentials Weekday & Weekend)
-    if (selectedProgramCategory === 'all' || !isAdvancedProgram(selectedProgramCategory)) {
+    if (
+      yearlyTrackFilter !== 'advanced' &&
+      (selectedProgramCategory === 'all' || !isAdvancedProgram(selectedProgramCategory))
+    ) {
       roiBatches.forEach((b) => {
         if (!b.startDate) return;
         const yr = b.startDate.split('-')[0];
@@ -718,6 +724,8 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
         }
 
         const weekend = isWeekendBatch(b.id);
+        if (yearlyTrackFilter === 'weekend' && !weekend) return;
+        if (yearlyTrackFilter === 'essentials' && weekend) return;
         if (selectedSchedule === 'weekend' && !weekend) return;
         if (selectedSchedule === 'weekday' && weekend) return;
         if (selectedBatch !== 'all' && b.id !== selectedBatch) return;
@@ -745,6 +753,7 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
 
     // 2. TASC Advanced cohorts (Batch 1: Apr 2026 [Q1], Batch 2: Oct 2026 [Q3])
     if (
+      (yearlyTrackFilter === 'all' || yearlyTrackFilter === 'advanced') &&
       selectedSchedule !== 'weekend' &&
       (selectedProgramCategory === 'all' || isAdvancedProgram(selectedProgramCategory))
     ) {
@@ -815,6 +824,7 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
     selectedSchedule,
     selectedBatch,
     selectedProgramCategory,
+    yearlyTrackFilter,
     availableBatches,
   ]);
 
@@ -872,91 +882,31 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
     );
 
     if (isFullFy2627Scope) {
-      if (selectedProgramCategory === 'all') {
-        if (selectedSchedule === 'all') {
-          totalCoreTarget = FY26_27_SUBTOTAL_SEATS; // 294 (216 Essentials + 42 Advanced + 36 Weekend)
-          perOwnerAnnualTarget = 98; // 72 + 14 + 12
-          essTarget = 252;
-          essWeekdayTarget = 216;
-          essWeekendTarget = 36;
-          essWeekdayOwnerTarget = 72;
-          essWeekendOwnerTarget = 12;
-          essOwnerTarget = 84;
-          advTarget = 42;
-          advOwnerTarget = 14;
-        } else if (selectedSchedule === 'weekday') {
-          totalCoreTarget = 258; // 216 Essentials + 42 Advanced
-          perOwnerAnnualTarget = 86; // 72 + 14
-          essTarget = 216;
-          essWeekdayTarget = 216;
-          essWeekendTarget = 0;
-          essWeekdayOwnerTarget = 72;
-          essWeekendOwnerTarget = 0;
-          essOwnerTarget = 72;
-          advTarget = 42;
-          advOwnerTarget = 14;
-        } else if (selectedSchedule === 'weekend') {
-          totalCoreTarget = 36;
-          perOwnerAnnualTarget = 12;
-          essTarget = 36;
-          essWeekdayTarget = 0;
-          essWeekendTarget = 36;
-          essWeekdayOwnerTarget = 0;
-          essWeekendOwnerTarget = 12;
-          essOwnerTarget = 12;
-          advTarget = 0;
-          advOwnerTarget = 0;
-        }
-      } else if (selectedProgramCategory === DEFAULT_PROGRAM_CATEGORY) {
-        advTarget = 0;
-        advOwnerTarget = 0;
-        if (selectedSchedule === 'all') {
-          totalCoreTarget = 252; // 216 Weekday + 36 Weekend
-          perOwnerAnnualTarget = 84; // 72 + 12
-          essTarget = 252;
-          essWeekdayTarget = 216;
-          essWeekendTarget = 36;
-          essWeekdayOwnerTarget = 72;
-          essWeekendOwnerTarget = 12;
-          essOwnerTarget = 84;
-        } else if (selectedSchedule === 'weekday') {
-          totalCoreTarget = 216;
-          perOwnerAnnualTarget = 72;
-          essTarget = 216;
-          essWeekdayTarget = 216;
-          essWeekendTarget = 0;
-          essWeekdayOwnerTarget = 72;
-          essWeekendOwnerTarget = 0;
-          essOwnerTarget = 72;
-        } else if (selectedSchedule === 'weekend') {
-          totalCoreTarget = 36;
-          perOwnerAnnualTarget = 12;
-          essTarget = 36;
-          essWeekdayTarget = 0;
-          essWeekendTarget = 36;
-          essWeekdayOwnerTarget = 0;
-          essWeekendOwnerTarget = 12;
-          essOwnerTarget = 12;
-        }
-      } else if (isAdvancedProgram(selectedProgramCategory)) {
-        essTarget = 0;
-        essWeekdayTarget = 0;
-        essWeekendTarget = 0;
-        essWeekdayOwnerTarget = 0;
-        essWeekendOwnerTarget = 0;
-        essOwnerTarget = 0;
-        if (selectedSchedule === 'weekend') {
-          totalCoreTarget = 0;
-          perOwnerAnnualTarget = 0;
-          advTarget = 0;
-          advOwnerTarget = 0;
-        } else {
-          totalCoreTarget = 42;
-          perOwnerAnnualTarget = 14;
-          advTarget = 42;
-          advOwnerTarget = 14;
-        }
-      }
+      const allowsEssentialsWeekday =
+        (selectedProgramCategory === 'all' || selectedProgramCategory === DEFAULT_PROGRAM_CATEGORY) &&
+        selectedSchedule !== 'weekend' &&
+        (yearlyTrackFilter === 'all' || yearlyTrackFilter === 'essentials');
+      const allowsEssentialsWeekend =
+        (selectedProgramCategory === 'all' || selectedProgramCategory === DEFAULT_PROGRAM_CATEGORY) &&
+        selectedSchedule !== 'weekday' &&
+        (yearlyTrackFilter === 'all' || yearlyTrackFilter === 'weekend');
+      const allowsAdvanced =
+        (selectedProgramCategory === 'all' || isAdvancedProgram(selectedProgramCategory)) &&
+        selectedSchedule !== 'weekend' &&
+        (yearlyTrackFilter === 'all' || yearlyTrackFilter === 'advanced');
+
+      essWeekdayTarget = allowsEssentialsWeekday ? 216 : 0;
+      essWeekdayOwnerTarget = allowsEssentialsWeekday ? 72 : 0;
+      essWeekendTarget = allowsEssentialsWeekend ? 36 : 0;
+      essWeekendOwnerTarget = allowsEssentialsWeekend ? 12 : 0;
+      essTarget = essWeekdayTarget + essWeekendTarget;
+      essOwnerTarget = essWeekdayOwnerTarget + essWeekendOwnerTarget;
+
+      advTarget = allowsAdvanced ? 42 : 0;
+      advOwnerTarget = allowsAdvanced ? 14 : 0;
+
+      totalCoreTarget = essTarget + advTarget;
+      perOwnerAnnualTarget = essOwnerTarget + advOwnerTarget;
     }
 
     interface OwnerAccumulator {
@@ -1151,9 +1101,14 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
       totalCoreTarget,
       batchCount,
       isFullFy2627Unfiltered:
-        isFullFy2627Scope && selectedProgramCategory === 'all' && selectedSchedule === 'all',
+        isFullFy2627Scope &&
+        selectedProgramCategory === 'all' &&
+        selectedSchedule === 'all' &&
+        yearlyTrackFilter === 'all',
       essentialsCard: {
-        active: selectedProgramCategory === 'all' || selectedProgramCategory === DEFAULT_PROGRAM_CATEGORY,
+        active:
+          yearlyTrackFilter !== 'advanced' &&
+          (selectedProgramCategory === 'all' || selectedProgramCategory === DEFAULT_PROGRAM_CATEGORY),
         enrolled: essEnrolled,
         target: essTarget,
         pct: essPct,
@@ -1168,7 +1123,10 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
         nonMarketing: essNonMarketing,
       },
       advancedCard: {
-        active: selectedProgramCategory === 'all' || isAdvancedProgram(selectedProgramCategory),
+        active:
+          yearlyTrackFilter !== 'essentials' &&
+          yearlyTrackFilter !== 'weekend' &&
+          (selectedProgramCategory === 'all' || isAdvancedProgram(selectedProgramCategory)),
         enrolled: advEnrolled,
         target: advTarget,
         ownerTarget: advOwnerTarget,
@@ -1189,6 +1147,7 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
     selectedSchedule,
     selectedBatch,
     selectedProgramCategory,
+    yearlyTrackFilter,
     isGlobalUser,
     currentUser,
   ]);
@@ -3070,12 +3029,54 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
                           : `Batch ${selectedBatch}`
                       }`
                     : ''}
+                  {yearlyTrackFilter !== 'all'
+                    ? ` · ${
+                        yearlyTrackFilter === 'essentials'
+                          ? 'Essentials Only'
+                          : yearlyTrackFilter === 'advanced'
+                          ? 'Advanced Only'
+                          : 'Weekend Only'
+                      }`
+                    : ''}
                 </p>
               </div>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
+            {/* Track Switcher: All / Essentials / Advanced / Weekend */}
+            <div
+              role="group"
+              aria-label="Filter yearly report by program track"
+              className="inline-flex items-center p-1 bg-slate-100/90 border border-slate-200/80 rounded-2xl"
+            >
+              {(
+                [
+                  { id: 'all', label: 'All' },
+                  { id: 'essentials', label: 'Essentials' },
+                  { id: 'advanced', label: 'Advanced' },
+                  { id: 'weekend', label: 'Weekend' },
+                ] as const
+              ).map((opt) => {
+                const isActive = yearlyTrackFilter === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setYearlyTrackFilter(opt.id)}
+                    aria-pressed={isActive}
+                    className={`px-3 py-1.5 text-xs font-bold rounded-xl transition-all cursor-pointer whitespace-nowrap ${
+                      isActive
+                        ? 'bg-white text-slate-950 shadow-sm'
+                        : 'text-slate-500 hover:text-slate-900'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+
             {/* Report Period Selector (Financial Year Apr-Mar or Calendar Year) */}
             <div className="flex items-center gap-2 bg-slate-50 border border-slate-100 px-3 py-1.5 rounded-2xl">
               <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Report Period</span>
@@ -3132,7 +3133,14 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
               <div>
                 <div className="flex items-baseline gap-2">
                   <h4 className="text-sm font-extrabold text-slate-950">TASC Essentials</h4>
-                  <span className="text-xs font-medium text-slate-500">Part I–II</span>
+                  <span className="text-xs font-medium text-slate-500">
+                    Part I–II
+                    {yearlyTrackFilter === 'essentials'
+                      ? ' · Weekday'
+                      : yearlyTrackFilter === 'weekend'
+                      ? ' · Weekend'
+                      : ''}
+                  </span>
                 </div>
                 <p className="text-xs text-slate-500 mt-0.5 font-mono tabular-nums">
                   {leadOwnerYearlyReport.essentialsCard.cohortCount}{' '}
