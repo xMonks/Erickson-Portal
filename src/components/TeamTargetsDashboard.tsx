@@ -34,6 +34,7 @@ import {
   MONTHLY_TEAM_EXPECTATION_MIN,
   TICKET_VALUE_INR,
   formatINR,
+  getAdvancedBatchSchedule,
   isAdvancedProgram,
   isWeekendBatch,
 } from '../utils/tascTargets';
@@ -535,8 +536,15 @@ export default function TeamTargetsDashboard({
                     <span className="font-bold text-slate-900">{row.actualBatchesCount}</span>
                     <span className="text-slate-400"> / {row.plannedBatches}</span>
                     {row.actualBatchesList.length > 0 && (
-                      <div className="text-[10px] text-slate-400 font-sans truncate max-w-[110px] mx-auto">
-                        B{row.actualBatchesList.join(', B')}
+                      <div className="text-[10px] text-slate-400 font-sans truncate max-w-[140px] mx-auto">
+                        {row.id === 'advanced'
+                          ? row.actualBatchesList
+                              .map((bId) => {
+                                const sched = getAdvancedBatchSchedule(bId);
+                                return sched ? `B${bId} (${sched.shortMonth})` : `B${bId}`;
+                              })
+                              .join(', ')
+                          : `B${row.actualBatchesList.join(', B')}`}
                       </div>
                     )}
                   </td>

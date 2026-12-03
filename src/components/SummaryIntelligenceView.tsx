@@ -1,15 +1,31 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { collection, onSnapshot, query, doc } from 'firebase/firestore';
 import { db } from '../firebase';
-import { Calendar, ChevronDown, ChevronUp, Activity, Loader2, Users, Download, TrendingUp, Target, Check } from 'lucide-react';
+import {
+  Calendar,
+  ChevronDown,
+  ChevronUp,
+  Activity,
+  Loader2,
+  Users,
+  Download,
+  TrendingUp,
+  Target,
+  Check,
+  RotateCcw,
+} from 'lucide-react';
 import { motion } from 'motion/react';
 import { saveAs } from 'file-saver';
 import { normalizeClientPartner, matchesClientPartner } from '../utils/clientPartner';
 import { normalizeLeadSource } from '../utils/leadSource';
 import { DEFAULT_PROGRAM_CATEGORY, normalizeProgramCategory } from '../utils/programCategory';
 import {
+  ADVANCED_BATCH_SCHEDULES,
   FY26_27_SUBTOTAL_SEATS,
   FY26_27_TOTAL_SEATS,
+  TICKET_VALUE_INR,
+  formatINR,
+  getAdvancedBatchSchedule,
   getBatchTargetSpec,
   isAdvancedProgram,
   isWeekendBatch as isWeekendBatchHelper,
@@ -108,7 +124,7 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
   const [loading, setLoading] = useState(true);
   const [selectedBatch, setSelectedBatch] = useState<string>('all');
   const [selectedYear, setSelectedYear] = useState<string>('all');
-  const [selectedFinancialYear, setSelectedFinancialYear] = useState<string>('all');
+  const [selectedFinancialYear, setSelectedFinancialYear] = useState<string>('2026-27');
   const [selectedQuarters, setSelectedQuarters] = useState<string[]>([]);
   const [isQuarterDropdownOpen, setIsQuarterDropdownOpen] = useState(false);
   const quarterDropdownRef = useRef<HTMLDivElement>(null);
@@ -119,6 +135,23 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
   const [reportPeriod, setReportPeriod] = useState<string>('fy:2026-27');
   const [expandedOwnerNames, setExpandedOwnerNames] = useState<string[]>([]);
   const [roiBatches, setRoiBatches] = useState<any[]>(DEFAULT_BATCH_RECORDS);
+
+  const hasCustomFilters =
+    selectedFinancialYear !== '2026-27' ||
+    selectedYear !== 'all' ||
+    selectedQuarters.length > 0 ||
+    selectedSchedule !== 'all' ||
+    selectedBatch !== 'all' ||
+    selectedProgramCategory !== 'all';
+
+  const handleResetFilters = () => {
+    setSelectedFinancialYear('2026-27');
+    setSelectedYear('all');
+    setSelectedQuarters([]);
+    setSelectedSchedule('all');
+    setSelectedBatch('all');
+    setSelectedProgramCategory('all');
+  };
 
   useEffect(() => {
     if (!isQuarterDropdownOpen) return;
@@ -221,25 +254,108 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
     return () => unsubscribeRoi();
   }, []);
 
-  // Available Batches for filtering (all batches found in participants or configured in roiData)
-  const availableBatches = useMemo(() => {
-    const batches = new Set<string>();
+  interface CohortOption {
+    key: string;
+    batchId: string;
+    displayName: string;
+    programCategory: string;
+    isAdvanced: boolean;
+    isWeekend: boolean;
+    startDate: string;
+    displayStartDate: string;
+  }
+
+  // Available Cohorts for filtering (disambiguates TASC Advanced vs TASC Essentials batches)
+  const availableCohorts = useMemo<CohortOption[]>(() => {
+    const cohortMap = new Map<string, CohortOption>();
+
     participants.forEach((p) => {
-      if (
-        p.batchNumber &&
-        (selectedProgramCategory === 'all' ||
-          normalizeProgramCategory(p.programCategory) === selectedProgramCategory)
-      ) {
-        batches.add(p.batchNumber);
+      if (!p.batchNumber) return;
+      const pCat = normalizeProgramCategory(p.programCategory);
+      if (selectedProgramCategory !== 'all' && pCat !== selectedProgramCategory) return;
+
+      const adv = isAdvancedProgram(pCat);
+      const key = adv ? `adv-${p.batchNumber}` : p.batchNumber;
+      if (cohortMap.has(key)) return;
+
+      if (adv) {
+        const advSchedule = getAdvancedBatchSchedule(p.batchNumber);
+        cohortMap.set(key, {
+          key,
+          batchId: p.batchNumber,
+          displayName: `Adv Batch ${p.batchNumber}`,
+          programCategory: 'TASC Advanced',
+          isAdvanced: true,
+          isWeekend: false,
+          startDate: advSchedule?.startDate || '',
+          displayStartDate: advSchedule?.displayDate || 'Not Configured',
+        });
+      } else {
+        const cfg = roiBatches.find((b) => b.id === p.batchNumber);
+        const startDate = cfg?.startDate || '';
+        cohortMap.set(key, {
+          key,
+          batchId: p.batchNumber,
+          displayName: `Batch ${p.batchNumber}`,
+          programCategory: DEFAULT_PROGRAM_CATEGORY,
+          isAdvanced: false,
+          isWeekend: isWeekendBatch(p.batchNumber, DEFAULT_PROGRAM_CATEGORY),
+          startDate,
+          displayStartDate: startDate || 'Not Configured',
+        });
       }
     });
+
     if (selectedProgramCategory === 'all' || selectedProgramCategory === DEFAULT_PROGRAM_CATEGORY) {
       roiBatches.forEach((b) => {
-        if (b.id) batches.add(b.id);
+        if (!b.id || cohortMap.has(b.id)) return;
+        const startDate = b.startDate || '';
+        cohortMap.set(b.id, {
+          key: b.id,
+          batchId: b.id,
+          displayName: `Batch ${b.id}`,
+          programCategory: DEFAULT_PROGRAM_CATEGORY,
+          isAdvanced: false,
+          isWeekend: isWeekendBatch(b.id, DEFAULT_PROGRAM_CATEGORY),
+          startDate,
+          displayStartDate: startDate || 'Not Configured',
+        });
       });
     }
-    return Array.from(batches).sort((a, b) => (parseInt(a) || 0) - (parseInt(b) || 0));
+
+    if (selectedProgramCategory === 'all' || isAdvancedProgram(selectedProgramCategory)) {
+      Object.values(ADVANCED_BATCH_SCHEDULES).forEach((sched) => {
+        const key = `adv-${sched.batchId}`;
+        if (cohortMap.has(key)) return;
+        cohortMap.set(key, {
+          key,
+          batchId: sched.batchId,
+          displayName: `Adv Batch ${sched.batchId}`,
+          programCategory: 'TASC Advanced',
+          isAdvanced: true,
+          isWeekend: false,
+          startDate: sched.startDate,
+          displayStartDate: sched.displayDate,
+        });
+      });
+    }
+
+    return Array.from(cohortMap.values()).sort((a, b) => {
+      if (a.startDate && b.startDate) {
+        const dateCmp = b.startDate.localeCompare(a.startDate);
+        if (dateCmp !== 0) return dateCmp;
+      } else if (a.startDate || b.startDate) {
+        return a.startDate ? -1 : 1;
+      }
+      if (a.isAdvanced !== b.isAdvanced) return a.isAdvanced ? -1 : 1;
+      return (parseInt(b.batchId) || 0) - (parseInt(a.batchId) || 0);
+    });
   }, [participants, roiBatches, selectedProgramCategory]);
+
+  const availableBatches = useMemo(
+    () => availableCohorts.map((c) => c.batchId),
+    [availableCohorts]
+  );
 
   const availableProgramCategories = useMemo(() => {
     const categories = new Set<string>([DEFAULT_PROGRAM_CATEGORY]);
@@ -249,7 +365,7 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
     return Array.from(categories).sort();
   }, [participants]);
 
-  // Extract years from configured batches in roiData
+  // Extract years from configured batches in roiData and Advanced schedule
   const availableYears = useMemo(() => {
     const years = new Set<string>();
     roiBatches.forEach((b) => {
@@ -260,6 +376,12 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
         }
       }
     });
+    Object.values(ADVANCED_BATCH_SCHEDULES).forEach((s) => {
+      const year = s.startDate.split('-')[0];
+      if (year && year.length === 4) {
+        years.add(year);
+      }
+    });
     if (years.size === 0) {
       years.add('2026');
       years.add('2025');
@@ -267,11 +389,15 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
     return Array.from(years).sort((a, b) => b.localeCompare(a));
   }, [roiBatches]);
 
-  // Extract financial years (Apr - Mar) from configured batches in roiData
+  // Extract financial years (Apr - Mar) from configured batches in roiData and Advanced schedule
   const availableFinancialYears = useMemo(() => {
     const fys = new Set<string>();
     roiBatches.forEach((b) => {
       const fy = getFinancialYearFromDate(b.startDate);
+      if (fy) fys.add(fy);
+    });
+    Object.values(ADVANCED_BATCH_SCHEDULES).forEach((s) => {
+      const fy = getFinancialYearFromDate(s.startDate);
       if (fy) fys.add(fy);
     });
     if (fys.size === 0) {
@@ -281,11 +407,10 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
     return Array.from(fys).sort((a, b) => b.localeCompare(a));
   }, [roiBatches]);
 
-  // Filter batch options dynamically based on selected year, financial year, quarter & schedule
-  const filteredAvailableBatches = useMemo(() => {
-    return availableBatches.filter((batchId) => {
-      const batchConfig = roiBatches.find((b) => b.id === batchId);
-      const startDate = batchConfig?.startDate;
+  // Filter cohort options dynamically based on selected year, financial year, quarter & schedule
+  const filteredAvailableCohorts = useMemo(() => {
+    return availableCohorts.filter((cohort) => {
+      const startDate = cohort.startDate;
 
       if (selectedYear !== 'all') {
         if (!startDate) return false;
@@ -302,36 +427,40 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
         if (!q || !selectedQuarters.includes(q)) return false;
       }
 
-      if (selectedSchedule === 'weekend' && !isWeekendBatch(batchId)) return false;
-      if (selectedSchedule === 'weekday' && isWeekendBatch(batchId)) return false;
+      if (selectedSchedule === 'weekend' && !cohort.isWeekend) return false;
+      if (selectedSchedule === 'weekday' && cohort.isWeekend) return false;
 
       return true;
     });
-  }, [availableBatches, roiBatches, selectedYear, selectedFinancialYear, selectedQuarters, selectedSchedule]);
+  }, [availableCohorts, selectedYear, selectedFinancialYear, selectedQuarters, selectedSchedule]);
 
-  // Reset selectedBatch to 'all' if the selected batch is no longer in the filtered list
+  // Reset selectedBatch to 'all' if the selected cohort is no longer in the filtered list
   useEffect(() => {
-    if (selectedBatch !== 'all' && !filteredAvailableBatches.includes(selectedBatch)) {
+    if (selectedBatch !== 'all' && !filteredAvailableCohorts.some((c) => c.key === selectedBatch)) {
       setSelectedBatch('all');
     }
-  }, [selectedBatch, filteredAvailableBatches]);
+  }, [selectedBatch, filteredAvailableCohorts]);
 
   // Compute batches data for SI table
   const batchesTableData = useMemo(() => {
-    const targetBatchIds = selectedBatch !== 'all' ? [selectedBatch] : filteredAvailableBatches;
+    const targetCohorts =
+      selectedBatch !== 'all'
+        ? filteredAvailableCohorts.filter((c) => c.key === selectedBatch)
+        : filteredAvailableCohorts;
 
-    return targetBatchIds
-      .map((batchId) => {
-        const batchConfig = roiBatches.find((b) => b.id === batchId);
-        const startDate = batchConfig?.startDate || 'Not Configured';
-        const batchName = batchConfig?.name || `Batch ${batchId}`;
+    return targetCohorts
+      .map((cohort) => {
+        const batchId = cohort.batchId;
+        const startDate = cohort.startDate || 'Not Configured';
+        const displayStartDate = cohort.displayStartDate;
+        const batchName = cohort.displayName;
 
-        const batchParticipants = participants.filter(
-          (p) =>
-            p.batchNumber === batchId &&
-            (selectedProgramCategory === 'all' ||
-              normalizeProgramCategory(p.programCategory) === selectedProgramCategory)
-        );
+        const batchParticipants = participants.filter((p) => {
+          if (p.batchNumber !== batchId) return false;
+          const pCat = normalizeProgramCategory(p.programCategory);
+          if (selectedProgramCategory !== 'all' && pCat !== selectedProgramCategory) return false;
+          return cohort.isAdvanced ? isAdvancedProgram(pCat) : !isAdvancedProgram(pCat);
+        });
         const enrollmentCount = batchParticipants.length;
 
         let marketingCount = 0;
@@ -458,26 +587,19 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
           enrollmentCount > 0 ? Math.round((marketingCount / enrollmentCount) * 100) : 0;
         const otherSharePct = enrollmentCount > 0 ? 100 - marketingSharePct : 0;
 
-        const batchCats = new Set(
-          batchParticipants.map((p) => normalizeProgramCategory(p.programCategory))
-        );
-        const effectiveProgramCategory =
-          selectedProgramCategory !== 'all'
-            ? selectedProgramCategory
-            : batchCats.size === 1
-            ? Array.from(batchCats)[0]
-            : undefined;
-
-        const targetSpec = getBatchTargetSpec(batchId, effectiveProgramCategory);
+        const targetSpec = getBatchTargetSpec(batchId, cohort.programCategory);
         const weekend = targetSpec.isWeekend;
         const capacityTarget = targetSpec.capacity;
         const ownerTarget = targetSpec.perOwner;
         const pipelineTargets = { marketing: targetSpec.marketing, self: targetSpec.self };
 
         return {
+          key: cohort.key,
           id: batchId,
           name: batchName,
+          displayName: cohort.displayName,
           startDate,
+          displayStartDate,
           isWeekend: weekend,
           isAdvanced: targetSpec.isAdvanced,
           programLabel: targetSpec.programLabel,
@@ -495,13 +617,8 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
           marketingSources,
           ownerLeadSources,
         };
-      })
-      .sort((a, b) => {
-        const aNum = parseInt(a.id) || 0;
-        const bNum = parseInt(b.id) || 0;
-        return bNum - aNum;
       });
-  }, [selectedBatch, selectedProgramCategory, filteredAvailableBatches, roiBatches, participants, isGlobalUser, currentUser]);
+  }, [selectedBatch, selectedProgramCategory, filteredAvailableCohorts, participants, isGlobalUser, currentUser]);
 
   // Auto-expand first visible batch when selecting a single batch
   useEffect(() => {
@@ -533,8 +650,8 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
       };
     }
     if (selectedBatch !== 'all') {
-      const cfg = roiBatches.find((b) => b.id === selectedBatch);
-      const fy = getFinancialYearFromDate(cfg?.startDate);
+      const selectedCohort = availableCohorts.find((c) => c.key === selectedBatch);
+      const fy = getFinancialYearFromDate(selectedCohort?.startDate);
       if (fy) {
         return {
           key: `fy:${fy}`,
@@ -562,7 +679,7 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
       value: fallbackFy,
       label: `FY ${fallbackFy}`,
     };
-  }, [selectedFinancialYear, selectedYear, selectedBatch, roiBatches, availableFinancialYears, availableYears, reportPeriod]);
+  }, [selectedFinancialYear, selectedYear, selectedBatch, availableCohorts, availableFinancialYears, availableYears, reportPeriod]);
 
   // Chronological cohorts for the active report period (respecting year, FY, quarter, schedule & batch filters)
   const yearlyReportBatches = useMemo(() => {
@@ -627,22 +744,12 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
       });
     }
 
-    // 2. TASC Advanced cohorts (part of FY 2026-27 target plan)
-    const periodMatchesFy2627 =
-      (activeReportPeriod.type === 'fy' && activeReportPeriod.value === '2026-27') ||
-      (activeReportPeriod.type === 'cal' && activeReportPeriod.value === '2026');
-    const noSubDateExclusion =
-      (selectedYear === 'all' || selectedYear === '2026') &&
-      (selectedFinancialYear === 'all' || selectedFinancialYear === '2026-27') &&
-      selectedQuarters.length === 0;
-
+    // 2. TASC Advanced cohorts (Batch 1: Apr 2026 [Q1], Batch 2: Oct 2026 [Q3])
     if (
-      periodMatchesFy2627 &&
-      noSubDateExclusion &&
       selectedSchedule !== 'weekend' &&
       (selectedProgramCategory === 'all' || isAdvancedProgram(selectedProgramCategory))
     ) {
-      const advBatchIds = new Set<string>();
+      const advBatchIds = new Set<string>(Object.keys(ADVANCED_BATCH_SCHEDULES));
       participants.forEach((p) => {
         if (isAdvancedProgram(p.programCategory) && p.batchNumber) {
           advBatchIds.add(p.batchNumber);
@@ -652,13 +759,40 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
       Array.from(advBatchIds)
         .sort((a, b) => (parseInt(a) || 0) - (parseInt(b) || 0))
         .forEach((batchId) => {
-          if (selectedBatch !== 'all' && batchId !== selectedBatch) return;
+          const cohortKey = `adv-${batchId}`;
+          const advSchedule = getAdvancedBatchSchedule(batchId);
+          const startDate = advSchedule?.startDate || '';
+          if (!startDate) return;
+
+          const yr = startDate.split('-')[0];
+
+          if (activeReportPeriod.type === 'fy') {
+            if (getFinancialYearFromDate(startDate) !== activeReportPeriod.value) return;
+          } else {
+            if (yr !== activeReportPeriod.value) return;
+          }
+
+          if (selectedYear !== 'all' && yr !== selectedYear) return;
+          if (
+            selectedFinancialYear !== 'all' &&
+            getFinancialYearFromDate(startDate) !== selectedFinancialYear
+          ) {
+            return;
+          }
+
+          if (selectedQuarters.length > 0) {
+            const q = getQuarterFromDate(startDate);
+            if (!q || !selectedQuarters.includes(q)) return;
+          }
+
+          if (selectedBatch !== 'all' && cohortKey !== selectedBatch) return;
+
           cohorts.push({
-            key: `adv-${batchId}`,
+            key: cohortKey,
             id: batchId,
             label: `Adv B${batchId}`,
             displayName: `Adv Batch ${batchId}`,
-            startDate: '',
+            startDate,
             programCategory: 'TASC Advanced',
             isAdvanced: true,
             isWeekend: false,
@@ -667,6 +801,8 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
     }
 
     return cohorts.sort((a, b) => {
+      const dateCmp = (a.startDate || '').localeCompare(b.startDate || '');
+      if (dateCmp !== 0) return dateCmp;
       if (a.isAdvanced !== b.isAdvanced) return a.isAdvanced ? 1 : -1;
       return (parseInt(a.id) || 0) - (parseInt(b.id) || 0);
     });
@@ -965,6 +1101,345 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
     saveAs(blob, `SI_Lead_Owner_Yearly_Report_${activeReportPeriod.label.replace(/\s+/g, '_')}.csv`);
   };
 
+  // Global Executive Intelligence across all active filters (overall target, both programs, and lead owner breakdown)
+  const globalIntelligence = useMemo(() => {
+    const CORE_OWNERS = ['Rejna', 'Saurav', 'Aakib'] as const;
+    const targetCohorts =
+      selectedBatch !== 'all'
+        ? filteredAvailableCohorts.filter((c) => c.key === selectedBatch)
+        : filteredAvailableCohorts;
+
+    const cohortKeySet = new Set(targetCohorts.map((c) => c.key));
+    const essCohorts = targetCohorts.filter((c) => !c.isAdvanced);
+    const advCohorts = targetCohorts.filter((c) => c.isAdvanced);
+
+    const isFullFy2627Scope =
+      selectedFinancialYear === '2026-27' &&
+      selectedYear === 'all' &&
+      selectedQuarters.length === 0 &&
+      selectedBatch === 'all';
+
+    // Cohort-sum baseline targets
+    let essWeekdayTarget = essCohorts
+      .filter((c) => !c.isWeekend)
+      .reduce((sum, c) => sum + getBatchCapacityTarget(c.batchId, c.programCategory), 0);
+    let essWeekendTarget = essCohorts
+      .filter((c) => c.isWeekend)
+      .reduce((sum, c) => sum + getBatchCapacityTarget(c.batchId, c.programCategory), 0);
+    let advTarget = advCohorts.reduce(
+      (sum, c) => sum + getBatchCapacityTarget(c.batchId, c.programCategory),
+      0
+    );
+
+    let essWeekdayOwnerTarget = essCohorts
+      .filter((c) => !c.isWeekend)
+      .reduce((sum, c) => sum + getOwnerBatchTarget(c.batchId, c.programCategory), 0);
+    let essWeekendOwnerTarget = essCohorts
+      .filter((c) => c.isWeekend)
+      .reduce((sum, c) => sum + getOwnerBatchTarget(c.batchId, c.programCategory), 0);
+    let advOwnerTarget = advCohorts.reduce(
+      (sum, c) => sum + getOwnerBatchTarget(c.batchId, c.programCategory),
+      0
+    );
+
+    let essPlannedBatchCount = essCohorts.length;
+    let advPlannedBatchCount = advCohorts.length;
+
+    if (isFullFy2627Scope) {
+      const includesEssentials =
+        selectedProgramCategory === 'all' || selectedProgramCategory === DEFAULT_PROGRAM_CATEGORY;
+      const includesAdvanced =
+        selectedProgramCategory === 'all' || isAdvancedProgram(selectedProgramCategory);
+
+      if (includesEssentials) {
+        essWeekdayTarget = selectedSchedule !== 'weekend' ? 216 : 0;
+        essWeekdayOwnerTarget = selectedSchedule !== 'weekend' ? 72 : 0;
+        essWeekendTarget = selectedSchedule !== 'weekday' ? 36 : 0;
+        essWeekendOwnerTarget = selectedSchedule !== 'weekday' ? 12 : 0;
+        essPlannedBatchCount =
+          (selectedSchedule !== 'weekend' ? 6 : 0) + (selectedSchedule !== 'weekday' ? 2 : 0);
+      } else {
+        essWeekdayTarget = 0;
+        essWeekdayOwnerTarget = 0;
+        essWeekendTarget = 0;
+        essWeekendOwnerTarget = 0;
+        essPlannedBatchCount = 0;
+      }
+
+      if (includesAdvanced && selectedSchedule !== 'weekend') {
+        advTarget = 42;
+        advOwnerTarget = 14;
+        advPlannedBatchCount = 2;
+      } else {
+        advTarget = 0;
+        advOwnerTarget = 0;
+        advPlannedBatchCount = 0;
+      }
+    }
+
+    const essTarget = essWeekdayTarget + essWeekendTarget;
+    const essOwnerTarget = essWeekdayOwnerTarget + essWeekendOwnerTarget;
+    const totalTarget = essTarget + advTarget;
+    const totalOwnerTarget = essOwnerTarget + advOwnerTarget;
+
+    interface GlobalOwnerAcc {
+      owner: string;
+      isCore: boolean;
+      essActual: number;
+      essWeekdayActual: number;
+      essWeekendActual: number;
+      advActual: number;
+      totalActual: number;
+      marketingCount: number;
+      nonMarketingCount: number;
+    }
+
+    const ownerMap = new Map<string, GlobalOwnerAcc>();
+    const ensureOwner = (owner: string, isCore: boolean): GlobalOwnerAcc => {
+      let existing = ownerMap.get(owner);
+      if (!existing) {
+        existing = {
+          owner,
+          isCore,
+          essActual: 0,
+          essWeekdayActual: 0,
+          essWeekendActual: 0,
+          advActual: 0,
+          totalActual: 0,
+          marketingCount: 0,
+          nonMarketingCount: 0,
+        };
+        ownerMap.set(owner, existing);
+      }
+      return existing;
+    };
+
+    CORE_OWNERS.forEach((coreOwner) => {
+      if (isGlobalUser || matchesClientPartner(coreOwner, currentUser)) {
+        ensureOwner(coreOwner, true);
+      }
+    });
+
+    let essEnrolled = 0;
+    let essWeekdayEnrolled = 0;
+    let essWeekendEnrolled = 0;
+    let essMarketing = 0;
+    let essNonMarketing = 0;
+
+    let advEnrolled = 0;
+    let advMarketing = 0;
+    let advNonMarketing = 0;
+
+    const advCohortCounts: Record<string, number> = {};
+    advCohorts.forEach((c) => {
+      advCohortCounts[c.key] = 0;
+    });
+
+    participants.forEach((p) => {
+      const pCat = normalizeProgramCategory(p.programCategory);
+      if (selectedProgramCategory !== 'all' && pCat !== selectedProgramCategory) return;
+
+      const adv = isAdvancedProgram(pCat);
+      const cohortKey = adv ? `adv-${p.batchNumber}` : p.batchNumber;
+      if (!cohortKeySet.has(cohortKey)) return;
+
+      const normalizedSource = normalizeLeadSource(p.leadSource);
+      const isMarketing =
+        Boolean(normalizedSource) &&
+        normalizedSource.toLowerCase() !== 'self created' &&
+        normalizedSource.toLowerCase() !== 'referrals';
+
+      const owner = normalizeClientPartner(p.clientPartner);
+      const isCore = (CORE_OWNERS as readonly string[]).includes(owner);
+      const ownerAcc = ensureOwner(owner, isCore);
+
+      ownerAcc.totalActual += 1;
+      if (isMarketing) {
+        ownerAcc.marketingCount += 1;
+      } else {
+        ownerAcc.nonMarketingCount += 1;
+      }
+
+      if (adv) {
+        advEnrolled += 1;
+        advCohortCounts[cohortKey] = (advCohortCounts[cohortKey] || 0) + 1;
+        if (isMarketing) advMarketing += 1;
+        else advNonMarketing += 1;
+        ownerAcc.advActual += 1;
+      } else {
+        const weekend = isWeekendBatch(p.batchNumber, pCat);
+        essEnrolled += 1;
+        if (weekend) {
+          essWeekendEnrolled += 1;
+          ownerAcc.essWeekendActual += 1;
+        } else {
+          essWeekdayEnrolled += 1;
+          ownerAcc.essWeekdayActual += 1;
+        }
+        if (isMarketing) essMarketing += 1;
+        else essNonMarketing += 1;
+        ownerAcc.essActual += 1;
+      }
+    });
+
+    const totalEnrolled = essEnrolled + advEnrolled;
+    const totalMarketing = essMarketing + advMarketing;
+    const totalNonMarketing = essNonMarketing + advNonMarketing;
+    const marketingPct = totalEnrolled > 0 ? Math.round((totalMarketing / totalEnrolled) * 100) : 0;
+    const nonMarketingPct = totalEnrolled > 0 ? 100 - marketingPct : 0;
+
+    const essMarketingPct = essEnrolled > 0 ? Math.round((essMarketing / essEnrolled) * 100) : 0;
+    const advMarketingPct = advEnrolled > 0 ? Math.round((advMarketing / advEnrolled) * 100) : 0;
+
+    const ownerRows = Array.from(ownerMap.values())
+      .map((entry) => {
+        const eTarget = entry.isCore ? essOwnerTarget : null;
+        const aTarget = entry.isCore ? advOwnerTarget : null;
+        const cTarget = entry.isCore ? totalOwnerTarget : null;
+        return {
+          ...entry,
+          essTarget: eTarget,
+          essPct: eTarget && eTarget > 0 ? Math.round((entry.essActual / eTarget) * 100) : null,
+          advTarget: aTarget,
+          advPct: aTarget && aTarget > 0 ? Math.round((entry.advActual / aTarget) * 100) : null,
+          totalTarget: cTarget,
+          totalPct: cTarget && cTarget > 0 ? Math.round((entry.totalActual / cTarget) * 100) : null,
+          marketingPct:
+            entry.totalActual > 0 ? Math.round((entry.marketingCount / entry.totalActual) * 100) : 0,
+          nonMarketingPct:
+            entry.totalActual > 0
+              ? 100 - Math.round((entry.marketingCount / entry.totalActual) * 100)
+              : 0,
+          revenue: entry.totalActual * TICKET_VALUE_INR,
+          sharePct: totalEnrolled > 0 ? (entry.totalActual / totalEnrolled) * 100 : 0,
+        };
+      })
+      .sort((a, b) => {
+        const aCoreIdx = (CORE_OWNERS as readonly string[]).indexOf(a.owner);
+        const bCoreIdx = (CORE_OWNERS as readonly string[]).indexOf(b.owner);
+        if (aCoreIdx !== -1 && bCoreIdx !== -1) return aCoreIdx - bCoreIdx;
+        if (aCoreIdx !== -1) return -1;
+        if (bCoreIdx !== -1) return 1;
+        if (a.owner === 'Unassigned') return 1;
+        if (b.owner === 'Unassigned') return -1;
+        return b.totalActual - a.totalActual || a.owner.localeCompare(b.owner);
+      });
+
+    const scopeTokens: string[] = [];
+    scopeTokens.push(
+      selectedFinancialYear === 'all' ? 'All FY (All-Time)' : `FY ${selectedFinancialYear} (Apr–Mar)`
+    );
+    if (selectedYear !== 'all') scopeTokens.push(selectedYear);
+    if (selectedQuarters.length > 0 && selectedQuarters.length < QUARTER_OPTIONS.length) {
+      scopeTokens.push(
+        QUARTER_OPTIONS.filter((q) => selectedQuarters.includes(q.id))
+          .map((q) => q.shortLabel)
+          .join(', ')
+      );
+    }
+    if (selectedSchedule !== 'all') {
+      scopeTokens.push(selectedSchedule === 'weekend' ? 'Weekend Schedule' : 'Weekday Schedule');
+    }
+    if (selectedProgramCategory !== 'all') scopeTokens.push(selectedProgramCategory);
+    if (selectedBatch !== 'all') {
+      scopeTokens.push(
+        selectedBatch.startsWith('adv-')
+          ? `Adv Batch ${selectedBatch.slice(4)}`
+          : `Batch ${selectedBatch}`
+      );
+    }
+
+    const advCohortDetails = [...advCohorts]
+      .sort((a, b) => (a.startDate || '').localeCompare(b.startDate || ''))
+      .map((c) => {
+        const sched = getAdvancedBatchSchedule(c.batchId);
+        const count = advCohortCounts[c.key] || 0;
+        const target = getBatchCapacityTarget(c.batchId, 'TASC Advanced');
+        return {
+          key: c.key,
+          batchId: c.batchId,
+          displayName: c.displayName,
+          periodLabel: sched ? `${sched.displayDate} (${sched.quarter.toUpperCase()})` : 'Not Configured',
+          enrolled: count,
+          target,
+          pct: target > 0 ? Math.round((count / target) * 100) : 0,
+        };
+      });
+
+    return {
+      scopeLabel: scopeTokens.join(' · '),
+      isFullFy2627Scope,
+      showAddonsNote:
+        isFullFy2627Scope && selectedProgramCategory === 'all' && selectedSchedule === 'all',
+      cohortCount: targetCohorts.length,
+      totalEnrolled,
+      totalTarget,
+      remainingSeats: Math.max(0, totalTarget - totalEnrolled),
+      attainmentPct: totalTarget > 0 ? Math.round((totalEnrolled / totalTarget) * 100) : 0,
+      actualRevenue: totalEnrolled * TICKET_VALUE_INR,
+      targetRevenue: totalTarget * TICKET_VALUE_INR,
+      marketingCount: totalMarketing,
+      nonMarketingCount: totalNonMarketing,
+      marketingPct,
+      nonMarketingPct,
+      avgPerCohort: targetCohorts.length > 0 ? totalEnrolled / targetCohorts.length : 0,
+      essentials: {
+        active:
+          selectedProgramCategory === 'all' || selectedProgramCategory === DEFAULT_PROGRAM_CATEGORY,
+        cohortCount: essCohorts.length,
+        plannedBatchCount: essPlannedBatchCount,
+        enrolled: essEnrolled,
+        weekdayEnrolled: essWeekdayEnrolled,
+        weekendEnrolled: essWeekendEnrolled,
+        target: essTarget,
+        weekdayTarget: essWeekdayTarget,
+        weekendTarget: essWeekendTarget,
+        pct: essTarget > 0 ? Math.round((essEnrolled / essTarget) * 100) : 0,
+        weekdayPct:
+          essWeekdayTarget > 0 ? Math.round((essWeekdayEnrolled / essWeekdayTarget) * 100) : 0,
+        weekendPct:
+          essWeekendTarget > 0 ? Math.round((essWeekendEnrolled / essWeekendTarget) * 100) : 0,
+        marketingCount: essMarketing,
+        nonMarketingCount: essNonMarketing,
+        marketingPct: essMarketingPct,
+        nonMarketingPct: essEnrolled > 0 ? 100 - essMarketingPct : 0,
+        actualRevenue: essEnrolled * TICKET_VALUE_INR,
+        targetRevenue: essTarget * TICKET_VALUE_INR,
+        ownerTarget: essOwnerTarget,
+      },
+      advanced: {
+        active:
+          (selectedProgramCategory === 'all' || isAdvancedProgram(selectedProgramCategory)) &&
+          selectedSchedule !== 'weekend',
+        cohortCount: advCohorts.length,
+        plannedBatchCount: advPlannedBatchCount,
+        enrolled: advEnrolled,
+        target: advTarget,
+        pct: advTarget > 0 ? Math.round((advEnrolled / advTarget) * 100) : 0,
+        marketingCount: advMarketing,
+        nonMarketingCount: advNonMarketing,
+        marketingPct: advMarketingPct,
+        nonMarketingPct: advEnrolled > 0 ? 100 - advMarketingPct : 0,
+        actualRevenue: advEnrolled * TICKET_VALUE_INR,
+        targetRevenue: advTarget * TICKET_VALUE_INR,
+        ownerTarget: advOwnerTarget,
+        cohorts: advCohortDetails,
+      },
+      ownerRows,
+    };
+  }, [
+    filteredAvailableCohorts,
+    selectedBatch,
+    selectedFinancialYear,
+    selectedYear,
+    selectedQuarters,
+    selectedSchedule,
+    selectedProgramCategory,
+    participants,
+    isGlobalUser,
+    currentUser,
+  ]);
+
   if (loading) {
     return (
       <div className="flex items-center justify-center h-[calc(100vh-200px)]">
@@ -977,55 +1452,56 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
   }
 
   return (
-    <div className="space-y-8 pb-12">
-      {/* Bento Header: Glassmorphism Floating Header with Year, Quarter & Batch Filters */}
-      <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-6 bg-white/80 backdrop-blur-md p-6 rounded-3xl border border-slate-100 shadow-sm sticky top-2 z-40">
-        <div>
-          <div className="flex items-center gap-2">
-            <span className="w-2.5 h-2.5 bg-blue-600 rounded-full animate-pulse" />
-            <h2 className="text-xl font-black text-slate-900 tracking-tight">Summary Intelligence (SI)</h2>
+    <div className="space-y-6 pb-12">
+      {/* Unified Executive Filter Bar */}
+      <div className="bg-white/95 backdrop-blur-md px-5 py-4 rounded-2xl border border-slate-200/80 shadow-sm sticky top-2 z-40 flex flex-col gap-3.5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+              <h2 className="text-lg font-extrabold text-slate-950 tracking-tight whitespace-nowrap">
+                Summary Intelligence
+              </h2>
+              <span className="text-xs font-medium text-slate-500 truncate">
+                {globalIntelligence.scopeLabel} ·{' '}
+                <span className="font-mono tabular-nums font-semibold text-slate-700">
+                  {globalIntelligence.cohortCount}{' '}
+                  {globalIntelligence.cohortCount === 1 ? 'cohort' : 'cohorts'}
+                </span>
+              </span>
+            </div>
           </div>
-          <p className="text-xs text-slate-500 font-medium mt-0.5">
-            Upcoming program capacity, counselor targets & cohort summary intelligence
-          </p>
+
+          {hasCustomFilters && (
+            <button
+              type="button"
+              onClick={handleResetFilters}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:text-slate-950 bg-slate-100 hover:bg-slate-200/80 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer self-start sm:self-auto"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>Reset filters</span>
+            </button>
+          )}
         </div>
 
-        {/* Modern Bento Filters */}
-        <div className="flex flex-wrap items-center gap-3">
-          {/* Calendar Year Select */}
-          <div className="flex items-center gap-2 bg-slate-50 border border-slate-100 px-3 py-1.5 rounded-2xl">
-            <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Year</span>
-            <select
-              value={selectedYear}
-              onChange={(e) => setSelectedYear(e.target.value)}
-              className="bg-transparent text-xs font-bold text-slate-700 focus:outline-none cursor-pointer pr-1"
-            >
-              <option value="all">All Years</option>
-              {availableYears.map((year) => (
-                <option key={year} value={year}>
-                  {year}
-                </option>
-              ))}
-            </select>
-          </div>
-
+        {/* Filter Controls */}
+        <div className="flex flex-wrap items-center gap-2.5 pt-2.5 border-t border-slate-100">
           {/* Financial Year Select (Apr - Mar) */}
           <div
-            className={`flex items-center gap-2 border px-3 py-1.5 rounded-2xl transition-colors ${
+            className={`flex items-center gap-2 border px-3 py-1.5 rounded-xl transition-colors ${
               selectedFinancialYear !== 'all'
-                ? 'bg-blue-50/70 border-blue-200'
-                : 'bg-slate-50 border-slate-100'
+                ? 'bg-blue-50/60 border-blue-200'
+                : 'bg-slate-50 border-slate-200/80'
             }`}
           >
-            <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider whitespace-nowrap">
+            <span className="text-[11px] font-semibold text-slate-500 whitespace-nowrap">
               Financial Year
             </span>
             <select
               value={selectedFinancialYear}
               onChange={(e) => setSelectedFinancialYear(e.target.value)}
-              className="bg-transparent text-xs font-bold text-slate-700 focus:outline-none cursor-pointer pr-1"
+              className="bg-transparent text-xs font-bold text-slate-800 focus:outline-none cursor-pointer pr-1"
             >
-              <option value="all">All FY (Apr-Mar)</option>
+              <option value="all">All FY (All-Time)</option>
               {availableFinancialYears.map((fy) => (
                 <option key={fy} value={fy}>
                   FY {fy} (Apr-Mar)
@@ -1041,14 +1517,14 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
               onClick={() => setIsQuarterDropdownOpen((prev) => !prev)}
               aria-haspopup="listbox"
               aria-expanded={isQuarterDropdownOpen}
-              className={`flex items-center gap-2 border px-3 py-1.5 rounded-2xl transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+              className={`flex items-center gap-2 border px-3 py-1.5 rounded-xl transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
                 selectedQuarters.length > 0 && selectedQuarters.length < QUARTER_OPTIONS.length
-                  ? 'bg-blue-50/70 border-blue-200'
-                  : 'bg-slate-50 border-slate-100 hover:border-slate-200'
+                  ? 'bg-blue-50/60 border-blue-200'
+                  : 'bg-slate-50 border-slate-200/80 hover:border-slate-300'
               }`}
             >
-              <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Quarter</span>
-              <span className="text-xs font-bold text-slate-700 whitespace-nowrap">{quarterFilterLabel}</span>
+              <span className="text-[11px] font-semibold text-slate-500">Quarter</span>
+              <span className="text-xs font-bold text-slate-800 whitespace-nowrap">{quarterFilterLabel}</span>
               <ChevronDown
                 className={`w-3.5 h-3.5 text-slate-500 transition-transform duration-150 ${
                   isQuarterDropdownOpen ? 'rotate-180' : ''
@@ -1061,17 +1537,15 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
                 role="listbox"
                 aria-multiselectable="true"
                 aria-label="Filter by quarters"
-                className="absolute left-0 top-full mt-2 w-56 bg-white rounded-2xl border border-slate-200 shadow-xl py-1.5 z-50"
+                className="absolute left-0 top-full mt-2 w-56 bg-white rounded-xl border border-slate-200 shadow-lg py-1.5 z-50"
               >
                 <div className="px-3 py-1.5 flex items-center justify-between border-b border-slate-100 mb-1">
-                  <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
-                    Select Quarters
-                  </span>
+                  <span className="text-[11px] font-semibold text-slate-500">Select Quarters</span>
                   {selectedQuarters.length > 0 && (
                     <button
                       type="button"
                       onClick={() => setSelectedQuarters([])}
-                      className="text-[10px] font-bold text-blue-600 hover:text-blue-700 cursor-pointer"
+                      className="text-[11px] font-semibold text-blue-600 hover:text-blue-700 cursor-pointer"
                     >
                       Clear
                     </button>
@@ -1083,14 +1557,14 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
                   role="option"
                   aria-selected={selectedQuarters.length === 0}
                   onClick={() => setSelectedQuarters([])}
-                  className={`w-full px-3 py-2 flex items-center gap-2.5 text-xs font-bold transition-colors cursor-pointer ${
+                  className={`w-full px-3 py-2 flex items-center gap-2.5 text-xs font-semibold transition-colors cursor-pointer ${
                     selectedQuarters.length === 0
                       ? 'bg-blue-50/80 text-blue-700'
                       : 'text-slate-700 hover:bg-slate-50'
                   }`}
                 >
                   <span
-                    className={`w-4 h-4 rounded-md border flex items-center justify-center shrink-0 transition-colors ${
+                    className={`w-4 h-4 rounded border flex items-center justify-center shrink-0 transition-colors ${
                       selectedQuarters.length === 0
                         ? 'bg-blue-600 border-blue-600 text-white'
                         : 'border-slate-300 bg-white'
@@ -1112,12 +1586,12 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
                       role="option"
                       aria-selected={isChecked}
                       onClick={() => toggleQuarterSelection(q.id)}
-                      className={`w-full px-3 py-2 flex items-center gap-2.5 text-xs font-bold transition-colors cursor-pointer ${
+                      className={`w-full px-3 py-2 flex items-center gap-2.5 text-xs font-semibold transition-colors cursor-pointer ${
                         isChecked ? 'bg-blue-50/60 text-blue-700' : 'text-slate-700 hover:bg-slate-50'
                       }`}
                     >
                       <span
-                        className={`w-4 h-4 rounded-md border flex items-center justify-center shrink-0 transition-colors ${
+                        className={`w-4 h-4 rounded border flex items-center justify-center shrink-0 transition-colors ${
                           isChecked
                             ? 'bg-blue-600 border-blue-600 text-white'
                             : 'border-slate-300 bg-white'
@@ -1133,44 +1607,42 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
             )}
           </div>
 
-          {/* Schedule Type Select (Weekday vs Weekend) */}
-          <div className="flex items-center gap-2 bg-slate-50 border border-slate-100 px-3 py-1.5 rounded-2xl">
-            <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Schedule</span>
+          {/* Calendar Year Select */}
+          <div
+            className={`flex items-center gap-2 border px-3 py-1.5 rounded-xl transition-colors ${
+              selectedYear !== 'all'
+                ? 'bg-blue-50/60 border-blue-200'
+                : 'bg-slate-50 border-slate-200/80'
+            }`}
+          >
+            <span className="text-[11px] font-semibold text-slate-500">Year</span>
             <select
-              value={selectedSchedule}
-              onChange={(e) => setSelectedSchedule(e.target.value as 'all' | 'weekday' | 'weekend')}
-              className="bg-transparent text-xs font-bold text-slate-700 focus:outline-none cursor-pointer pr-1"
+              value={selectedYear}
+              onChange={(e) => setSelectedYear(e.target.value)}
+              className="bg-transparent text-xs font-bold text-slate-800 focus:outline-none cursor-pointer pr-1"
             >
-              <option value="all">All Schedules</option>
-              <option value="weekday">Weekday (Target 36)</option>
-              <option value="weekend">Weekend (Target 18)</option>
-            </select>
-          </div>
-
-          {/* Batch Select */}
-          <div className="flex items-center gap-2 bg-slate-50 border border-slate-100 px-3 py-1.5 rounded-2xl">
-            <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Batch</span>
-            <select
-              value={selectedBatch}
-              onChange={(e) => setSelectedBatch(e.target.value)}
-              className="bg-transparent text-xs font-bold text-slate-700 focus:outline-none cursor-pointer pr-1"
-            >
-              <option value="all">All Batches</option>
-              {filteredAvailableBatches.map((batch) => (
-                <option key={batch} value={batch}>
-                  Batch {batch} {isWeekendBatch(batch) ? '(Weekend)' : ''}
+              <option value="all">All Years</option>
+              {availableYears.map((year) => (
+                <option key={year} value={year}>
+                  {year}
                 </option>
               ))}
             </select>
           </div>
 
           {/* Program Category Select */}
-          <div className="flex items-center gap-2 bg-slate-50 border border-slate-100 px-3 py-1.5 rounded-2xl">
-            <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Program</span>
+          <div
+            className={`flex items-center gap-2 border px-3 py-1.5 rounded-xl transition-colors ${
+              selectedProgramCategory !== 'all'
+                ? 'bg-blue-50/60 border-blue-200'
+                : 'bg-slate-50 border-slate-200/80'
+            }`}
+          >
+            <span className="text-[11px] font-semibold text-slate-500">Program</span>
             <select
               value={selectedProgramCategory}
               onChange={(e) => setSelectedProgramCategory(e.target.value)}
-              className="bg-transparent text-xs font-bold text-slate-700 focus:outline-none cursor-pointer pr-1"
+              className="bg-transparent text-xs font-bold text-slate-800 focus:outline-none cursor-pointer pr-1"
             >
               <option value="all">All Programs</option>
               {availableProgramCategories.map((cat) => (
@@ -1180,23 +1652,582 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
               ))}
             </select>
           </div>
+
+          {/* Schedule Type Select */}
+          <div
+            className={`flex items-center gap-2 border px-3 py-1.5 rounded-xl transition-colors ${
+              selectedSchedule !== 'all'
+                ? 'bg-blue-50/60 border-blue-200'
+                : 'bg-slate-50 border-slate-200/80'
+            }`}
+          >
+            <span className="text-[11px] font-semibold text-slate-500">Schedule</span>
+            <select
+              value={selectedSchedule}
+              onChange={(e) => setSelectedSchedule(e.target.value as 'all' | 'weekday' | 'weekend')}
+              className="bg-transparent text-xs font-bold text-slate-800 focus:outline-none cursor-pointer pr-1"
+            >
+              <option value="all">All Schedules</option>
+              <option value="weekday">Weekday (36 / 21)</option>
+              <option value="weekend">Weekend (18)</option>
+            </select>
+          </div>
+
+          {/* Batch Select */}
+          <div
+            className={`flex items-center gap-2 border px-3 py-1.5 rounded-xl transition-colors ${
+              selectedBatch !== 'all'
+                ? 'bg-blue-50/60 border-blue-200'
+                : 'bg-slate-50 border-slate-200/80'
+            }`}
+          >
+            <span className="text-[11px] font-semibold text-slate-500">Batch</span>
+            <select
+              value={selectedBatch}
+              onChange={(e) => setSelectedBatch(e.target.value)}
+              className="bg-transparent text-xs font-bold text-slate-800 focus:outline-none cursor-pointer pr-1"
+            >
+              <option value="all">All Batches</option>
+              {filteredAvailableCohorts.map((cohort) => (
+                <option key={cohort.key} value={cohort.key}>
+                  {cohort.isAdvanced
+                    ? `Adv Batch ${cohort.batchId}${
+                        cohort.displayStartDate !== 'Not Configured' ? ` (${cohort.displayStartDate})` : ''
+                      }`
+                    : `Batch ${cohort.batchId}${cohort.isWeekend ? ' (Weekend)' : ''}`}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
       </div>
 
-      {/* Copied Card: Batch Summary Intelligence */}
+      {/* Section 1: Global Filtered Executive Snapshot (Target + Both Programs + Lead Owner Look) */}
+      <motion.section
+        initial={{ opacity: 0, y: 12 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.2 }}
+        className="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden"
+      >
+        {/* Band A: 4-Column Global Target & Acquisition Strip */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-slate-200/80 border-b border-slate-200/80">
+          {/* Metric 1: Filtered Target Attainment */}
+          <div className="p-5 flex flex-col justify-between gap-3">
+            <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
+              <span>Filtered Seat Target</span>
+              <span className="font-mono tabular-nums font-bold text-slate-900">
+                {globalIntelligence.attainmentPct}%
+              </span>
+            </div>
+            <div>
+              <div className="flex items-baseline gap-1.5 font-mono tabular-nums">
+                <span className="text-3xl font-black text-slate-950 tracking-tight">
+                  {globalIntelligence.totalEnrolled}
+                </span>
+                <span className="text-sm font-bold text-slate-400">
+                  / {globalIntelligence.totalTarget} seats
+                </span>
+              </div>
+              <p className="text-xs text-slate-500 mt-1">
+                {globalIntelligence.remainingSeats === 0 && globalIntelligence.totalTarget > 0
+                  ? 'Target achieved'
+                  : `${globalIntelligence.remainingSeats} seats remaining`}
+                {globalIntelligence.showAddonsNote ? ` · ${FY26_27_TOTAL_SEATS} incl. 20 Add-ons` : ''}
+              </p>
+            </div>
+            <div className="w-full bg-slate-100 h-1.5 rounded-full overflow-hidden">
+              <div
+                className={`h-full rounded-full transition-all duration-300 ${
+                  globalIntelligence.attainmentPct >= 100
+                    ? 'bg-emerald-600'
+                    : globalIntelligence.attainmentPct >= 75
+                    ? 'bg-blue-600'
+                    : 'bg-amber-500'
+                }`}
+                style={{ width: `${Math.min(100, globalIntelligence.attainmentPct)}%` }}
+              />
+            </div>
+          </div>
+
+          {/* Metric 2: Revenue Realized vs Target */}
+          <div className="p-5 flex flex-col justify-between gap-3">
+            <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
+              <span>Revenue Realized (INR)</span>
+              <span className="font-mono tabular-nums text-slate-400">₹1.55L / seat</span>
+            </div>
+            <div>
+              <div className="text-2xl font-black text-slate-950 font-mono tabular-nums tracking-tight">
+                {formatINR(globalIntelligence.actualRevenue)}
+              </div>
+              <p className="text-xs text-slate-500 font-mono tabular-nums mt-1">
+                Target: {formatINR(globalIntelligence.targetRevenue)}
+              </p>
+            </div>
+            <div className="text-xs font-medium text-slate-500 font-mono tabular-nums">
+              Gap:{' '}
+              <span className="font-semibold text-slate-700">
+                {formatINR(
+                  Math.max(0, globalIntelligence.targetRevenue - globalIntelligence.actualRevenue)
+                )}
+              </span>
+            </div>
+          </div>
+
+          {/* Metric 3: Lead Source Attribution */}
+          <div className="p-5 flex flex-col justify-between gap-3">
+            <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
+              <span>Lead Source Mix</span>
+              <span className="font-mono tabular-nums text-slate-700">
+                {globalIntelligence.marketingPct}% Mktg · {globalIntelligence.nonMarketingPct}% Self
+              </span>
+            </div>
+            <div className="grid grid-cols-2 gap-3 font-mono tabular-nums">
+              <div>
+                <div className="text-2xl font-black text-emerald-700">
+                  {globalIntelligence.marketingCount}
+                </div>
+                <div className="text-xs font-sans font-medium text-slate-500">Marketing</div>
+              </div>
+              <div>
+                <div className="text-2xl font-black text-slate-800">
+                  {globalIntelligence.nonMarketingCount}
+                </div>
+                <div className="text-xs font-sans font-medium text-slate-500">Self & Non-Mktg</div>
+              </div>
+            </div>
+            <div className="w-full bg-slate-200 h-1.5 rounded-full overflow-hidden flex">
+              <div
+                className="h-full bg-emerald-600 transition-all duration-300"
+                style={{ width: `${globalIntelligence.marketingPct}%` }}
+              />
+            </div>
+          </div>
+
+          {/* Metric 4: Programs & Cohort Footprint */}
+          <div className="p-5 flex flex-col justify-between gap-3">
+            <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
+              <span>Cohort Coverage</span>
+              <span className="font-mono tabular-nums text-slate-700">
+                Avg {globalIntelligence.avgPerCohort.toFixed(1)} / cohort
+              </span>
+            </div>
+            <div>
+              <div className="flex items-baseline gap-1.5 font-mono tabular-nums">
+                <span className="text-3xl font-black text-slate-950">
+                  {globalIntelligence.cohortCount}
+                </span>
+                <span className="text-sm font-bold text-slate-400">
+                  {globalIntelligence.cohortCount === 1 ? 'cohort' : 'cohorts'}
+                </span>
+              </div>
+              <p className="text-xs text-slate-500 mt-1 font-mono tabular-nums">
+                {globalIntelligence.essentials.cohortCount} Essentials ·{' '}
+                {globalIntelligence.advanced.cohortCount} Advanced
+              </p>
+            </div>
+            <div className="text-xs font-medium text-slate-500">
+              {globalIntelligence.isFullFy2627Scope
+                ? 'Full FY 2026–27 planned annual target'
+                : 'Dynamic capacity across active filter slice'}
+            </div>
+          </div>
+        </div>
+
+        {/* Band B: Both Programs Target Comparison (TASC Essentials vs TASC Advanced) */}
+        <div className="grid grid-cols-1 lg:grid-cols-2 divide-y lg:divide-y-0 lg:divide-x divide-slate-200/80 border-b border-slate-200/80">
+          {/* Program 1: TASC Essentials */}
+          <div
+            className={`p-5 sm:p-6 flex flex-col justify-between gap-4 transition-opacity ${
+              globalIntelligence.essentials.active ? 'opacity-100' : 'opacity-45 bg-slate-50/40'
+            }`}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <div className="flex items-baseline gap-2">
+                  <h3 className="text-sm font-extrabold text-slate-950">TASC Essentials</h3>
+                  <span className="text-xs font-medium text-slate-500">Part I–II</span>
+                </div>
+                <p className="text-xs text-slate-500 mt-0.5 font-mono tabular-nums">
+                  {globalIntelligence.essentials.cohortCount} active /{' '}
+                  {globalIntelligence.essentials.plannedBatchCount} planned cohorts ·{' '}
+                  {globalIntelligence.essentials.marketingPct}% Mktg
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={() =>
+                  setSelectedProgramCategory((prev) =>
+                    prev === DEFAULT_PROGRAM_CATEGORY ? 'all' : DEFAULT_PROGRAM_CATEGORY
+                  )
+                }
+                className={`px-3 py-1 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  selectedProgramCategory === DEFAULT_PROGRAM_CATEGORY
+                    ? 'bg-slate-900 text-white border-slate-900'
+                    : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                }`}
+              >
+                {selectedProgramCategory === DEFAULT_PROGRAM_CATEGORY ? 'Showing Only' : 'Focus Program'}
+              </button>
+            </div>
+
+            <div className="space-y-2">
+              <div className="flex items-baseline justify-between gap-3">
+                <div className="flex items-baseline gap-1.5 font-mono tabular-nums">
+                  <span className="text-2xl font-black text-slate-950">
+                    {globalIntelligence.essentials.enrolled}
+                  </span>
+                  <span className="text-xs font-bold text-slate-400">
+                    / {globalIntelligence.essentials.target} seats ({globalIntelligence.essentials.pct}%)
+                  </span>
+                </div>
+                <div className="text-xs font-mono tabular-nums font-bold text-slate-700">
+                  {formatINR(globalIntelligence.essentials.actualRevenue)}{' '}
+                  <span className="font-normal text-slate-400">
+                    / {formatINR(globalIntelligence.essentials.targetRevenue)}
+                  </span>
+                </div>
+              </div>
+              <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden">
+                <div
+                  className={`h-full rounded-full transition-all duration-300 ${
+                    globalIntelligence.essentials.pct >= 100 ? 'bg-emerald-600' : 'bg-blue-600'
+                  }`}
+                  style={{ width: `${Math.min(100, globalIntelligence.essentials.pct)}%` }}
+                />
+              </div>
+            </div>
+
+            {/* Weekday & Weekend sub-targets */}
+            <div className="grid grid-cols-2 gap-4 pt-3 border-t border-slate-100 text-xs">
+              <div>
+                <div className="text-slate-500 font-medium">Weekday (36 / batch)</div>
+                <div className="mt-1 font-mono tabular-nums font-bold text-slate-900">
+                  {globalIntelligence.essentials.weekdayEnrolled} /{' '}
+                  {globalIntelligence.essentials.weekdayTarget}{' '}
+                  <span className="text-slate-500 font-semibold">
+                    ({globalIntelligence.essentials.weekdayPct}%)
+                  </span>
+                </div>
+              </div>
+              <div>
+                <div className="text-slate-500 font-medium">Weekend (18 / batch)</div>
+                <div className="mt-1 font-mono tabular-nums font-bold text-slate-900">
+                  {globalIntelligence.essentials.weekendEnrolled} /{' '}
+                  {globalIntelligence.essentials.weekendTarget}{' '}
+                  <span className="text-slate-500 font-semibold">
+                    ({globalIntelligence.essentials.weekendPct}%)
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {/* Per Lead Owner within TASC Essentials */}
+            <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="font-semibold text-slate-500">Lead Owners</span>
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 font-mono tabular-nums">
+                {globalIntelligence.ownerRows
+                  .filter((r) => r.isCore)
+                  .map((r) => (
+                    <span key={r.owner} className="text-slate-700">
+                      <span className="font-sans font-semibold text-slate-500">{r.owner}:</span>{' '}
+                      <strong className="text-slate-950">{r.essActual}</strong>
+                      <span className="text-slate-400">/{r.essTarget ?? 0}</span>
+                    </span>
+                  ))}
+              </div>
+            </div>
+          </div>
+
+          {/* Program 2: TASC Advanced */}
+          <div
+            className={`p-5 sm:p-6 flex flex-col justify-between gap-4 transition-opacity ${
+              globalIntelligence.advanced.active ? 'opacity-100' : 'opacity-45 bg-slate-50/40'
+            }`}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <div className="flex items-baseline gap-2">
+                  <h3 className="text-sm font-extrabold text-slate-950">TASC Advanced</h3>
+                  <span className="text-xs font-medium text-slate-500">Part III–IV (21 / batch)</span>
+                </div>
+                <p className="text-xs text-slate-500 mt-0.5 font-mono tabular-nums">
+                  {globalIntelligence.advanced.cohortCount} active /{' '}
+                  {globalIntelligence.advanced.plannedBatchCount} planned cohorts ·{' '}
+                  {globalIntelligence.advanced.marketingPct}% Mktg
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={() =>
+                  setSelectedProgramCategory((prev) =>
+                    isAdvancedProgram(prev) ? 'all' : 'TASC Advanced'
+                  )
+                }
+                className={`px-3 py-1 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  isAdvancedProgram(selectedProgramCategory)
+                    ? 'bg-slate-900 text-white border-slate-900'
+                    : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                }`}
+              >
+                {isAdvancedProgram(selectedProgramCategory) ? 'Showing Only' : 'Focus Program'}
+              </button>
+            </div>
+
+            <div className="space-y-2">
+              <div className="flex items-baseline justify-between gap-3">
+                <div className="flex items-baseline gap-1.5 font-mono tabular-nums">
+                  <span className="text-2xl font-black text-slate-950">
+                    {globalIntelligence.advanced.enrolled}
+                  </span>
+                  <span className="text-xs font-bold text-slate-400">
+                    / {globalIntelligence.advanced.target} seats ({globalIntelligence.advanced.pct}%)
+                  </span>
+                </div>
+                <div className="text-xs font-mono tabular-nums font-bold text-slate-700">
+                  {formatINR(globalIntelligence.advanced.actualRevenue)}{' '}
+                  <span className="font-normal text-slate-400">
+                    / {formatINR(globalIntelligence.advanced.targetRevenue)}
+                  </span>
+                </div>
+              </div>
+              <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden">
+                <div
+                  className={`h-full rounded-full transition-all duration-300 ${
+                    globalIntelligence.advanced.pct >= 100 ? 'bg-emerald-600' : 'bg-indigo-600'
+                  }`}
+                  style={{ width: `${Math.min(100, globalIntelligence.advanced.pct)}%` }}
+                />
+              </div>
+            </div>
+
+            {/* Cohort breakdown inside TASC Advanced */}
+            <div className="grid grid-cols-2 gap-4 pt-3 border-t border-slate-100 text-xs">
+              {globalIntelligence.advanced.cohorts.length === 0 ? (
+                <div className="col-span-2 text-slate-400">
+                  No TASC Advanced cohorts in the active filter slice
+                </div>
+              ) : (
+                globalIntelligence.advanced.cohorts.map((advCohort) => (
+                  <div key={advCohort.key}>
+                    <div className="text-slate-500 font-medium truncate">
+                      {advCohort.displayName} · {advCohort.periodLabel}
+                    </div>
+                    <div className="mt-1 font-mono tabular-nums font-bold text-slate-900">
+                      {advCohort.enrolled} / {advCohort.target}{' '}
+                      <span
+                        className={`font-semibold ${
+                          advCohort.pct >= 100 ? 'text-emerald-600' : 'text-slate-500'
+                        }`}
+                      >
+                        ({advCohort.pct}%)
+                      </span>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+
+            {/* Per Lead Owner within TASC Advanced */}
+            <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="font-semibold text-slate-500">Lead Owners</span>
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 font-mono tabular-nums">
+                {globalIntelligence.ownerRows
+                  .filter((r) => r.isCore)
+                  .map((r) => (
+                    <span key={r.owner} className="text-slate-700">
+                      <span className="font-sans font-semibold text-slate-500">{r.owner}:</span>{' '}
+                      <strong className="text-slate-950">{r.advActual}</strong>
+                      <span className="text-slate-400">/{r.advTarget ?? 0}</span>
+                    </span>
+                  ))}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Band C: Lead Owner-Wise Global Target Matrix (Filtered Scope) */}
+        <div className="p-5 sm:p-6 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-extrabold text-slate-950">
+                Lead Owner-Wise Global Performance
+              </h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Program-by-program target progress & combined attainment for {globalIntelligence.scopeLabel}
+              </p>
+            </div>
+            <span className="text-xs font-medium text-slate-500 font-mono tabular-nums">
+              {globalIntelligence.totalEnrolled} / {globalIntelligence.totalTarget} seats
+            </span>
+          </div>
+
+          <div className="overflow-x-auto custom-scrollbar">
+            <table className="w-full text-left border-collapse min-w-[820px]">
+              <thead>
+                <tr className="border-b border-slate-200 text-[11px] font-bold text-slate-500">
+                  <th className="py-2.5 pr-4">Lead Owner</th>
+                  <th className="py-2.5 px-3 text-right">TASC Essentials</th>
+                  <th className="py-2.5 px-3 text-right">TASC Advanced</th>
+                  <th className="py-2.5 px-4 text-right">Filtered Total vs Target</th>
+                  <th className="py-2.5 px-3 text-right">Mktg / Self</th>
+                  <th className="py-2.5 px-3 text-right">Share</th>
+                  <th className="py-2.5 pl-4 text-right">Revenue (INR)</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 text-xs text-slate-700">
+                {globalIntelligence.ownerRows.map((row) => (
+                  <tr
+                    key={row.owner}
+                    onClick={() =>
+                      setExpandedOwnerNames((prev) =>
+                        prev.includes(row.owner)
+                          ? prev.filter((n) => n !== row.owner)
+                          : [...prev, row.owner]
+                      )
+                    }
+                    className="hover:bg-slate-50/80 transition-colors cursor-pointer"
+                  >
+                    <td className="py-3 pr-4">
+                      <div className="flex items-center gap-2.5">
+                        <span className="font-bold text-slate-900">{row.owner}</span>
+                        <span className="text-[11px] text-slate-400 font-medium">
+                          {row.isCore ? 'Core' : 'Support'}
+                        </span>
+                      </div>
+                    </td>
+
+                    <td className="py-3 px-3 text-right font-mono tabular-nums">
+                      {row.isCore && row.essTarget !== null ? (
+                        <div>
+                          <span className="font-bold text-slate-900">{row.essActual}</span>
+                          <span className="text-slate-400"> / {row.essTarget}</span>
+                          {row.essTarget > 0 && (
+                            <span className="ml-1.5 text-[11px] text-slate-500">({row.essPct}%)</span>
+                          )}
+                        </div>
+                      ) : (
+                        <span className="font-semibold text-slate-700">{row.essActual}</span>
+                      )}
+                    </td>
+
+                    <td className="py-3 px-3 text-right font-mono tabular-nums">
+                      {row.isCore && row.advTarget !== null ? (
+                        <div>
+                          <span className="font-bold text-slate-900">{row.advActual}</span>
+                          <span className="text-slate-400"> / {row.advTarget}</span>
+                          {row.advTarget > 0 && (
+                            <span className="ml-1.5 text-[11px] text-slate-500">({row.advPct}%)</span>
+                          )}
+                        </div>
+                      ) : (
+                        <span className="font-semibold text-slate-700">{row.advActual}</span>
+                      )}
+                    </td>
+
+                    <td className="py-3 px-4 text-right">
+                      {row.isCore && row.totalTarget !== null ? (
+                        <div className="inline-flex flex-col items-end gap-1 min-w-[130px]">
+                          <div className="font-mono tabular-nums">
+                            <span className="font-black text-slate-950">{row.totalActual}</span>
+                            <span className="text-slate-400"> / {row.totalTarget}</span>
+                            {row.totalTarget > 0 && (
+                              <span
+                                className={`ml-1.5 font-bold ${
+                                  (row.totalPct ?? 0) >= 100
+                                    ? 'text-emerald-700'
+                                    : (row.totalPct ?? 0) >= 75
+                                    ? 'text-blue-700'
+                                    : 'text-amber-700'
+                                }`}
+                              >
+                                {row.totalPct}%
+                              </span>
+                            )}
+                          </div>
+                          <div className="w-28 bg-slate-100 h-1.5 rounded-full overflow-hidden">
+                            <div
+                              className={`h-full rounded-full transition-all duration-300 ${
+                                (row.totalPct ?? 0) >= 100
+                                  ? 'bg-emerald-600'
+                                  : (row.totalPct ?? 0) >= 75
+                                  ? 'bg-blue-600'
+                                  : 'bg-amber-500'
+                              }`}
+                              style={{ width: `${Math.min(100, row.totalPct ?? 0)}%` }}
+                            />
+                          </div>
+                        </div>
+                      ) : (
+                        <span className="font-mono tabular-nums font-bold text-slate-900">
+                          {row.totalActual}
+                        </span>
+                      )}
+                    </td>
+
+                    <td className="py-3 px-3 text-right font-mono tabular-nums">
+                      <span className="font-semibold text-emerald-700">{row.marketingCount}</span>
+                      <span className="text-slate-400"> / </span>
+                      <span className="font-semibold text-slate-700">{row.nonMarketingCount}</span>
+                      <span className="ml-1.5 text-[11px] text-slate-400">
+                        ({row.marketingPct}%)
+                      </span>
+                    </td>
+
+                    <td className="py-3 px-3 text-right font-mono tabular-nums font-semibold text-slate-700">
+                      {row.sharePct.toFixed(1)}%
+                    </td>
+
+                    <td className="py-3 pl-4 text-right font-mono tabular-nums font-bold text-slate-900">
+                      {formatINR(row.revenue)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+              <tfoot>
+                <tr className="border-t-2 border-slate-200 bg-slate-50/70 text-xs font-extrabold text-slate-950 font-mono tabular-nums">
+                  <td className="py-3 pr-4 font-sans">Filtered Total</td>
+                  <td className="py-3 px-3 text-right">
+                    {globalIntelligence.essentials.enrolled} / {globalIntelligence.essentials.target}
+                  </td>
+                  <td className="py-3 px-3 text-right">
+                    {globalIntelligence.advanced.enrolled} / {globalIntelligence.advanced.target}
+                  </td>
+                  <td className="py-3 px-4 text-right">
+                    {globalIntelligence.totalEnrolled} / {globalIntelligence.totalTarget} (
+                    {globalIntelligence.attainmentPct}%)
+                  </td>
+                  <td className="py-3 px-3 text-right">
+                    {globalIntelligence.marketingCount} / {globalIntelligence.nonMarketingCount} (
+                    {globalIntelligence.marketingPct}%)
+                  </td>
+                  <td className="py-3 px-3 text-right">
+                    {globalIntelligence.totalEnrolled > 0 ? '100.0%' : '0.0%'}
+                  </td>
+                  <td className="py-3 pl-4 text-right">
+                    {formatINR(globalIntelligence.actualRevenue)}
+                  </td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        </div>
+      </motion.section>
+
+      {/* Section 2: Batch Summary Intelligence */}
       <motion.div
         initial={{ opacity: 0, y: 20 }}
         animate={{ opacity: 1, y: 0 }}
-        className="bg-white p-8 rounded-3xl border border-slate-100 shadow-sm flex flex-col justify-between group hover:shadow-md transition-all duration-300"
+        className="bg-white p-6 sm:p-8 rounded-2xl border border-slate-200/80 shadow-sm flex flex-col justify-between transition-all duration-200"
       >
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
           <div className="flex items-center gap-2">
-            <Calendar className="w-4.5 h-4.5 text-blue-600" />
-            <h3 className="text-sm font-bold text-slate-950">Batch Summary Intelligence</h3>
+            <Calendar className="w-4 h-4 text-blue-600" />
+            <h3 className="text-sm font-extrabold text-slate-950">Batch Capacity & Lead Acquisition</h3>
           </div>
-          <div className="text-[10px] text-slate-400 font-semibold bg-slate-50 px-3 py-1.5 rounded-xl border border-slate-100">
-            *Marketing = Excluding <span className="font-bold text-slate-600">Self Created</span> &{' '}
-            <span className="font-bold text-slate-600">Referrals</span>
+          <div className="text-xs text-slate-500 font-medium">
+            Marketing excludes Self Created & Referrals
           </div>
         </div>
 
@@ -1221,10 +2252,10 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
                 </tr>
               ) : (
                 visibleBatchesTableData.map((b) => {
-                  const isExpanded = expandedBatchIds.includes(b.id);
+                  const isExpanded = expandedBatchIds.includes(b.key);
                   const toggleRow = () => {
                     setExpandedBatchIds((prev) =>
-                      prev.includes(b.id) ? prev.filter((id) => id !== b.id) : [...prev, b.id]
+                      prev.includes(b.key) ? prev.filter((id) => id !== b.key) : [...prev, b.key]
                     );
                   };
 
@@ -1251,7 +2282,7 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
                   }
 
                   return (
-                    <React.Fragment key={b.id}>
+                    <React.Fragment key={b.key}>
                       <tr
                         onClick={toggleRow}
                         className="hover:bg-slate-50/70 transition-colors cursor-pointer group"
@@ -1260,7 +2291,7 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
                           <span className="p-1 rounded-md bg-slate-50 group-hover:bg-blue-50 text-slate-400 group-hover:text-blue-600 transition-colors">
                             {isExpanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
                           </span>
-                          <span>Batch {b.id}</span>
+                          <span>{b.displayName}</span>
                           <span
                             className={`text-[9px] font-sans font-extrabold uppercase tracking-wider px-1.5 py-0.5 rounded-md border ${
                               b.isAdvanced
@@ -1273,7 +2304,7 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
                             {b.isAdvanced ? 'TASC Advanced' : b.isWeekend ? 'Weekend' : 'Weekday'}
                           </span>
                         </td>
-                        <td className="py-4 px-4 text-slate-500 font-medium">{b.startDate}</td>
+                        <td className="py-4 px-4 text-slate-500 font-medium">{b.displayStartDate}</td>
                         <td className="py-4 px-4 text-center font-mono">
                           <div className="flex flex-col items-center gap-0.5">
                             <span className="inline-flex items-center justify-center px-2.5 py-1 bg-emerald-50 text-emerald-700 text-[10px] font-bold rounded-lg border border-emerald-100">
@@ -1334,28 +2365,21 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
                       </tr>
 
                       {isExpanded && (
-                        <tr className="bg-slate-50/30">
-                          <td colSpan={6} className="p-4 sm:p-6 border-l-2 border-blue-500">
+                        <tr className="bg-slate-50/50">
+                          <td colSpan={6} className="p-4 sm:p-6 border-t border-slate-200/80">
                             <motion.div
                               initial={{ opacity: 0, y: -5 }}
                               animate={{ opacity: 1, y: 0 }}
-                              className="bg-white border border-slate-100 rounded-2xl p-6 space-y-6 shadow-sm"
+                              className="bg-white border border-slate-200/80 rounded-2xl p-6 space-y-6"
                             >
                               {/* Diagnostic Header */}
                               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-100 pb-4">
                                 <div>
-                                  <h4 className="text-sm font-black text-slate-900 flex items-center gap-2">
-                                    <Activity className="w-4.5 h-4.5 text-blue-600 animate-pulse" />
-                                    <span>Diagnostic Health Report: Batch {b.id}</span>
-                                    <span
-                                      className={`text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-md border ${
-                                        b.isAdvanced
-                                          ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
-                                          : b.isWeekend
-                                          ? 'bg-violet-50 text-violet-700 border-violet-200'
-                                          : 'bg-slate-100 text-slate-600 border-slate-200'
-                                      }`}
-                                    >
+                                  <h4 className="text-sm font-black text-slate-900 flex items-center gap-2 flex-wrap">
+                                    <Activity className="w-4 h-4 text-blue-600" />
+                                    <span>Diagnostic Health Report: {b.displayName}</span>
+                                    <span className="text-xs font-medium text-slate-500">
+                                      ·{' '}
                                       {b.isAdvanced
                                         ? 'TASC Advanced (21 Target)'
                                         : b.isWeekend
@@ -1363,28 +2387,20 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
                                         : 'Weekday (36 Target)'}
                                     </span>
                                   </h4>
-                                  <p className="text-[10px] text-slate-500 font-medium mt-0.5">
-                                    Full cohort capability scorecards, lead flow pipelines & counselor contributions.
+                                  <p className="text-xs text-slate-500 font-medium mt-0.5">
+                                    Cohort capacity scorecard, lead pipelines & counselor attribution.
                                   </p>
                                 </div>
-                                <div className="flex items-center gap-2">
-                                  <span className="text-[10px] font-bold text-slate-400">ROI Status:</span>
+                                <div className="flex items-center gap-2 text-xs">
+                                  <span className="font-semibold text-slate-400">Status:</span>
                                   {hasNotBegun ? (
-                                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[10px] font-extrabold bg-slate-100 text-slate-600 border border-slate-200">
-                                      Upcoming Cohort
-                                    </span>
+                                    <span className="font-bold text-slate-600">Upcoming Cohort</span>
                                   ) : b.enrollmentCount >= capTarget ? (
-                                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[10px] font-extrabold bg-emerald-100 text-emerald-800 border border-emerald-200">
-                                      Target Achieved
-                                    </span>
+                                    <span className="font-bold text-emerald-700">Target Achieved</span>
                                   ) : b.enrollmentCount >= moderateThreshold ? (
-                                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[10px] font-extrabold bg-blue-100 text-blue-800 border border-blue-200">
-                                      Growing Margin
-                                    </span>
+                                    <span className="font-bold text-blue-700">Growing Margin</span>
                                   ) : (
-                                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[10px] font-extrabold bg-rose-100 text-rose-800 border border-rose-200 animate-pulse">
-                                      Underperforming Spend
-                                    </span>
+                                    <span className="font-bold text-rose-700">Underperforming Spend</span>
                                   )}
                                 </div>
                               </div>
@@ -1836,7 +2852,13 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
                   {selectedSchedule !== 'all'
                     ? ` · ${selectedSchedule === 'weekend' ? 'Weekend' : 'Weekday'}`
                     : ''}
-                  {selectedBatch !== 'all' ? ` · Batch ${selectedBatch}` : ''}
+                  {selectedBatch !== 'all'
+                    ? ` · ${
+                        selectedBatch.startsWith('adv-')
+                          ? `Adv Batch ${selectedBatch.slice(4)}`
+                          : `Batch ${selectedBatch}`
+                      }`
+                    : ''}
                 </p>
               </div>
             </div>
@@ -2198,15 +3220,15 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
                       </tr>
 
                       {isExpanded && (
-                        <tr className="bg-slate-50/40">
+                        <tr className="bg-slate-50/50">
                           <td
                             colSpan={6 + yearlyReportBatches.length}
-                            className="p-4 sm:p-5 border-l-2 border-blue-500"
+                            className="p-4 sm:p-5 border-t border-slate-200/80"
                           >
                             <motion.div
                               initial={{ opacity: 0, y: -4 }}
                               animate={{ opacity: 1, y: 0 }}
-                              className="bg-white border border-slate-100 rounded-2xl p-5 grid grid-cols-1 lg:grid-cols-12 gap-5 shadow-sm"
+                              className="bg-white border border-slate-200/80 rounded-2xl p-5 grid grid-cols-1 lg:grid-cols-12 gap-5"
                             >
                               {/* Batch Trajectory with Target Comparison */}
                               <div className="lg:col-span-7 space-y-3">
@@ -2259,8 +3281,30 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
                                         }`}
                                       >
                                         <div className="flex items-center justify-between gap-1">
-                                          <span className="text-[11px] font-extrabold text-slate-700 flex items-center gap-1">
+                                          <span className="text-[11px] font-extrabold text-slate-700 flex items-center gap-1 flex-wrap">
                                             <span>{batch.displayName}</span>
+                                            {batch.startDate && (
+                                              <span className="text-[9px] font-semibold text-slate-400">
+                                                (
+                                                {
+                                                  [
+                                                    'Jan',
+                                                    'Feb',
+                                                    'Mar',
+                                                    'Apr',
+                                                    'May',
+                                                    'Jun',
+                                                    'Jul',
+                                                    'Aug',
+                                                    'Sep',
+                                                    'Oct',
+                                                    'Nov',
+                                                    'Dec',
+                                                  ][parseInt(batch.startDate.split('-')[1] || '0', 10) - 1]
+                                                }
+                                                )
+                                              </span>
+                                            )}
                                             {weekend && (
                                               <span className="text-[8px] uppercase font-extrabold px-1 py-0.5 rounded bg-violet-100 text-violet-700">
                                                 Wknd

@@ -18,6 +18,38 @@ export function isAdvancedProgram(programCategory?: string | null): boolean {
   return normalizedCat === 'tasc advanced' || normalizedCat.includes('advanced');
 }
 
+export interface AdvancedBatchScheduleSpec {
+  batchId: string;
+  startDate: string;
+  displayDate: string;
+  shortMonth: string;
+  quarter: 'q1' | 'q2' | 'q3' | 'q4';
+  financialYear: string;
+}
+
+export const ADVANCED_BATCH_SCHEDULES: Record<string, AdvancedBatchScheduleSpec> = {
+  '1': {
+    batchId: '1',
+    startDate: '2026-04',
+    displayDate: 'Apr 2026',
+    shortMonth: 'Apr',
+    quarter: 'q1',
+    financialYear: '2026-27',
+  },
+  '2': {
+    batchId: '2',
+    startDate: '2026-10',
+    displayDate: 'Oct 2026',
+    shortMonth: 'Oct',
+    quarter: 'q3',
+    financialYear: '2026-27',
+  },
+};
+
+export function getAdvancedBatchSchedule(batchId: string): AdvancedBatchScheduleSpec | undefined {
+  return ADVANCED_BATCH_SCHEDULES[String(batchId).trim()];
+}
+
 export interface BatchTargetSpec {
   programLabel: 'TASC Essentials' | 'TASC Advanced' | 'Weekend Essentials';
   capacity: number;

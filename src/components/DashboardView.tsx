@@ -10,7 +10,12 @@ import { motion } from 'motion/react';
 import { normalizeClientPartner, matchesClientPartner } from '../utils/clientPartner';
 import { normalizeLeadSource } from '../utils/leadSource';
 import { DEFAULT_PROGRAM_CATEGORY, normalizeProgramCategory } from '../utils/programCategory';
-import { getBatchTargetSpec } from '../utils/tascTargets';
+import {
+  ADVANCED_BATCH_SCHEDULES,
+  getAdvancedBatchSchedule,
+  getBatchTargetSpec,
+  isAdvancedProgram,
+} from '../utils/tascTargets';
 
 interface Participant {
   id: string;
@@ -353,7 +358,7 @@ export default function DashboardView({ currentUser = 'admin' }: DashboardViewPr
     return Array.from(categories).sort();
   }, [participants]);
 
-  // Extract years from configured batches in roiData
+  // Extract years from configured batches in roiData and TASC Advanced schedule
   const availableYears = useMemo(() => {
     const years = new Set<string>();
     roiData.batches.forEach(b => {
@@ -362,6 +367,12 @@ export default function DashboardView({ currentUser = 'admin' }: DashboardViewPr
         if (year && year.length === 4) {
           years.add(year);
         }
+      }
+    });
+    Object.values(ADVANCED_BATCH_SCHEDULES).forEach(s => {
+      const year = s.startDate.split('-')[0];
+      if (year && year.length === 4) {
+        years.add(year);
       }
     });
     // Fallback if empty
@@ -376,7 +387,10 @@ export default function DashboardView({ currentUser = 'admin' }: DashboardViewPr
   const filteredAvailableBatches = useMemo(() => {
     return availableBatches.filter(batchId => {
       const batchConfig = roiData.batches.find(b => b.id === batchId);
-      const startDate = batchConfig?.startDate;
+      const advSchedule = isAdvancedProgram(selectedProgramCategory)
+        ? getAdvancedBatchSchedule(batchId)
+        : undefined;
+      const startDate = advSchedule?.startDate || batchConfig?.startDate;
 
       if (selectedYear !== 'all') {
         if (!startDate) return false;
@@ -401,7 +415,7 @@ export default function DashboardView({ currentUser = 'admin' }: DashboardViewPr
 
       return true;
     });
-  }, [availableBatches, roiData.batches, selectedYear, selectedQuarter]);
+  }, [availableBatches, roiData.batches, selectedProgramCategory, selectedYear, selectedQuarter]);
 
   // Compute batches data for dashboard table
   const batchesTableData = useMemo(() => {
@@ -411,15 +425,21 @@ export default function DashboardView({ currentUser = 'admin' }: DashboardViewPr
 
     return targetBatchIds.map(batchId => {
       const batchConfig = roiData.batches.find(b => b.id === batchId);
-      const startDate = batchConfig?.startDate || 'Not Configured';
-      const batchName = batchConfig?.name || `Batch ${batchId}`;
-      
       const batchParticipants = participants.filter(
         (p) =>
           p.batchNumber === batchId &&
           (selectedProgramCategory === 'all' ||
             normalizeProgramCategory(p.programCategory) === selectedProgramCategory)
       );
+      const batchCatsForDate = new Set<string>(
+        batchParticipants.map(p => normalizeProgramCategory(p.programCategory))
+      );
+      const allAdv =
+        isAdvancedProgram(selectedProgramCategory) ||
+        (batchCatsForDate.size === 1 && isAdvancedProgram(Array.from(batchCatsForDate)[0]));
+      const advSchedule = allAdv ? getAdvancedBatchSchedule(batchId) : undefined;
+      const startDate = advSchedule?.displayDate || batchConfig?.startDate || 'Not Configured';
+      const batchName = allAdv ? `Adv Batch ${batchId}` : batchConfig?.name || `Batch ${batchId}`;
       const enrollmentCount = batchParticipants.length;
       
       let marketingCount = 0;
@@ -537,8 +557,11 @@ export default function DashboardView({ currentUser = 'admin' }: DashboardViewPr
       if (!pBatchId) return false; // Exclude if unassigned and filters are active
 
       if (selectedYear !== 'all' || selectedQuarter !== 'all') {
+        const advSchedule = isAdvancedProgram(p.programCategory)
+          ? getAdvancedBatchSchedule(pBatchId)
+          : undefined;
         const batchConfig = roiData.batches.find(b => b.id === pBatchId);
-        const startDate = batchConfig?.startDate;
+        const startDate = advSchedule?.startDate || batchConfig?.startDate;
         if (!startDate) return false; // Exclude if starting date is not configured
 
         if (selectedYear !== 'all') {
