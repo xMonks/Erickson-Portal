@@ -18,6 +18,7 @@
         "industry": { "type": "string", "description": "Industry" },
         "linkedIn": { "type": "string", "description": "LinkedIn Profile URL" },
         "coachingJourney": { "type": "string", "description": "Coaching Journey Status" },
+        "programCategory": { "type": "string", "description": "Program Category (e.g. TASC Essentials)" },
         "otherPrograms": { "type": "string", "description": "Any other program done from us?" },
         "cmm": { "type": "string", "description": "CMM" },
         "tcc": { "type": "string", "description": "TCC" },

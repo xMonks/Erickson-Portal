@@ -9,6 +9,7 @@ import { Users, Activity, Globe, TrendingUp, PieChart as PieChartIcon, Loader2, 
 import { motion } from 'motion/react';
 import { normalizeClientPartner, matchesClientPartner } from '../utils/clientPartner';
 import { normalizeLeadSource } from '../utils/leadSource';
+import { DEFAULT_PROGRAM_CATEGORY, normalizeProgramCategory } from '../utils/programCategory';
 
 interface Participant {
   id: string;
@@ -23,6 +24,7 @@ interface Participant {
   tcc: string;
   tlc: string;
   coachingJourney?: string;
+  programCategory?: string;
   clientPartner?: string;
   leadSource?: string;
   createdAt: string;
@@ -66,6 +68,7 @@ export default function DashboardView({ currentUser = 'admin' }: DashboardViewPr
   const [participants, setParticipants] = useState<Participant[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedBatch, setSelectedBatch] = useState<string>('all');
+  const [selectedProgramCategory, setSelectedProgramCategory] = useState<string>('all');
   const [showAllCities, setShowAllCities] = useState(false);
   const [showAllBatches, setShowAllBatches] = useState(false);
   const [expandedBatchIds, setExpandedBatchIds] = useState<string[]>([]);
@@ -266,10 +269,14 @@ export default function DashboardView({ currentUser = 'admin' }: DashboardViewPr
     const q = query(collection(db, 'participants'));
     const unsubscribe = onSnapshot(q, (snapshot) => {
       const data: Participant[] = [];
-      snapshot.forEach((doc) => {
-        const p = doc.data() as Participant;
-        if (isGlobalUser || matchesClientPartner(p.clientPartner, currentUser)) {
-          data.push({ id: doc.id, ...p });
+      snapshot.forEach((docSnap) => {
+        const raw = docSnap.data() as Participant;
+        if (isGlobalUser || matchesClientPartner(raw.clientPartner, currentUser)) {
+          data.push({
+            id: docSnap.id,
+            ...raw,
+            programCategory: normalizeProgramCategory(raw.programCategory),
+          });
         }
       });
       setParticipants(data);
@@ -328,6 +335,14 @@ export default function DashboardView({ currentUser = 'admin' }: DashboardViewPr
     });
     return Array.from(batches).sort((a, b) => parseInt(a) - parseInt(b));
   }, [participants, roiData.batches]);
+
+  const availableProgramCategories = useMemo(() => {
+    const categories = new Set<string>([DEFAULT_PROGRAM_CATEGORY]);
+    participants.forEach((p) => {
+      categories.add(normalizeProgramCategory(p.programCategory));
+    });
+    return Array.from(categories).sort();
+  }, [participants]);
 
   // Extract years from configured batches in roiData
   const availableYears = useMemo(() => {
@@ -390,7 +405,12 @@ export default function DashboardView({ currentUser = 'admin' }: DashboardViewPr
       const startDate = batchConfig?.startDate || 'Not Configured';
       const batchName = batchConfig?.name || `Batch ${batchId}`;
       
-      const batchParticipants = participants.filter(p => p.batchNumber === batchId);
+      const batchParticipants = participants.filter(
+        (p) =>
+          p.batchNumber === batchId &&
+          (selectedProgramCategory === 'all' ||
+            normalizeProgramCategory(p.programCategory) === selectedProgramCategory)
+      );
       const enrollmentCount = batchParticipants.length;
       
       let marketingCount = 0;
@@ -461,7 +481,7 @@ export default function DashboardView({ currentUser = 'admin' }: DashboardViewPr
       const bNum = parseInt(b.id) || 0;
       return bNum - aNum;
     });
-  }, [selectedBatch, filteredAvailableBatches, roiData.batches, participants]);
+  }, [selectedBatch, selectedProgramCategory, filteredAvailableBatches, roiData.batches, participants]);
 
   // Sliced batches data for the dashboard table (top 5 entries with Show More functionality)
   const visibleBatchesTableData = useMemo(() => {
@@ -479,8 +499,15 @@ export default function DashboardView({ currentUser = 'admin' }: DashboardViewPr
   const stats = useMemo(() => {
     if (participants.length === 0) return null;
 
-    // Filter participants by Year, Quarter and Batch
+    // Filter participants by Program Category, Year, Quarter and Batch
     const filteredParticipants = participants.filter(p => {
+      if (
+        selectedProgramCategory !== 'all' &&
+        normalizeProgramCategory(p.programCategory) !== selectedProgramCategory
+      ) {
+        return false;
+      }
+
       // 1. Batch filter
       if (selectedBatch !== 'all') {
         return p.batchNumber === selectedBatch;
@@ -619,7 +646,7 @@ export default function DashboardView({ currentUser = 'admin' }: DashboardViewPr
       leadSourceData,
       partnerData
     };
-  }, [participants, selectedBatch, selectedYear, selectedQuarter, roiData.batches]);
+  }, [participants, selectedBatch, selectedProgramCategory, selectedYear, selectedQuarter, roiData.batches]);
 
   if (loading) {
     return (
@@ -698,6 +725,21 @@ export default function DashboardView({ currentUser = 'admin' }: DashboardViewPr
               <option value="all">All Batches</option>
               {filteredAvailableBatches.map(batch => (
                 <option key={batch} value={batch}>Batch {batch}</option>
+              ))}
+            </select>
+          </div>
+
+          {/* Program Category Select */}
+          <div className="flex items-center gap-2 bg-slate-50 border border-slate-100 px-3 py-1.5 rounded-2xl">
+            <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Program</span>
+            <select
+              value={selectedProgramCategory}
+              onChange={(e) => setSelectedProgramCategory(e.target.value)}
+              className="bg-transparent text-xs font-bold text-slate-700 focus:outline-none cursor-pointer pr-1"
+            >
+              <option value="all">All Programs</option>
+              {availableProgramCategories.map((cat) => (
+                <option key={cat} value={cat}>{cat}</option>
               ))}
             </select>
           </div>

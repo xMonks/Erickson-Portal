@@ -807,6 +807,7 @@ function assembleContext(participants: any[], transactions: any[], settings: any
   const totalParticipants = participants.length;
   
   const batchCounts: Record<string, number> = {};
+  const categoryCounts: Record<string, number> = {};
   const cityCounts: Record<string, number> = {};
   const industryCounts: Record<string, number> = {};
   const sourceCounts: Record<string, number> = {};
@@ -827,6 +828,7 @@ function assembleContext(participants: any[], transactions: any[], settings: any
 
   participants.forEach((p, idx) => {
     const b = p.batchNumber ? String(p.batchNumber) : 'Unassigned';
+    const cat = (typeof p.programCategory === 'string' ? p.programCategory.trim() : '') || 'TASC Essentials';
     const rawLs = (p.leadSource || '').trim().replace(/\s+/g, ' ');
     const normalizedLs = rawLs
       ? (/^self[-\s]*created$/i.test(rawLs) ? 'Self Created' : rawLs.replace(/\b\w/g, (c: string) => c.toUpperCase()))
@@ -834,6 +836,7 @@ function assembleContext(participants: any[], transactions: any[], settings: any
     const s = normalizedLs || 'Direct/Referral';
     const c = p.city || 'Not specified';
 
+    categoryCounts[cat] = (categoryCounts[cat] || 0) + 1;
     if (p.batchNumber) batchCounts[p.batchNumber] = (batchCounts[p.batchNumber] || 0) + 1;
     if (p.city) cityCounts[p.city] = (cityCounts[p.city] || 0) + 1;
     if (p.industry) industryCounts[p.industry] = (industryCounts[p.industry] || 0) + 1;
@@ -875,7 +878,8 @@ function assembleContext(participants: any[], transactions: any[], settings: any
     batchCityMatrix[b][c] = (batchCityMatrix[b][c] || 0) + 1;
 
     // Compile sanitized record
-    rawParticipantRows.push(`Record #${idx+1}: Batch ${b} | Lead Source: ${s} | City: ${c} | Fee: INR ${fee} | Paid: INR ${received} | Status: ${status}`);
+    const catLabel = (typeof p.programCategory === 'string' ? p.programCategory.trim() : '') || 'TASC Essentials';
+    rawParticipantRows.push(`Record #${idx+1}: Program: ${catLabel} | Batch ${b} | Lead Source: ${s} | City: ${c} | Fee: INR ${fee} | Paid: INR ${received} | Status: ${status}`);
   });
 
   let matrixStr = "";
@@ -914,6 +918,8 @@ Generated at UTC: ${new Date().toISOString()}
 
 ## SUMMARY OF ENROLLMENT
 - **Total Registered Students (All Batches/Cohorts):** ${totalParticipants} students
+- **Program Category Distributions:**
+${Object.entries(categoryCounts).map(([cat, c]) => `  - ${cat}: ${c} students`).join('\n')}
 - **Cohort (Batch) Distributions:**
 ${Object.entries(batchCounts).map(([b, c]) => `  - Batch ${b}: ${c} students`).join('\n')}
 
@@ -1233,6 +1239,7 @@ function fallbackParseParticipant(rawText: string, defaultBatchNumber?: string) 
     industry: "",
     linkedIn: "",
     coachingJourney: "TASC",
+    programCategory: "TASC Essentials",
     otherPrograms: "",
     cmm: "",
     tcc: "",
@@ -1277,6 +1284,9 @@ function fallbackParseParticipant(rawText: string, defaultBatchNumber?: string) 
       parsed.gender = line.substring(line.indexOf(":") + 1).trim();
     } else if (lower.startsWith("linkedin:")) {
       parsed.linkedIn = line.substring(line.indexOf(":") + 1).trim();
+    } else if (lower.startsWith("program category:") || lower.startsWith("category:")) {
+      const val = line.substring(line.indexOf(":") + 1).trim();
+      if (val) parsed.programCategory = val;
     } else if (lower.startsWith("total fee:") || lower.startsWith("fee:") || lower.startsWith("amount:")) {
       const num = parseInt(line.replace(/[^0-9]/g, ""), 10);
       if (!isNaN(num) && num > 0) parsed.totalAmount = num;
@@ -1348,6 +1358,7 @@ Requirements:
 - industry: string (Industry/domain).
 - linkedIn: string (LinkedIn URL or profile handle if mentioned).
 - coachingJourney: string (e.g. "TASC", "Executive Coaching", "ICF ACC", "PCC").
+- programCategory: string (Default "TASC Essentials" unless explicitly specified).
 - otherPrograms: string (Any other programs mentioned).
 - cmm: string (e.g. "Yes", "No", or specific notes).
 - tcc: string (e.g. "Yes", "No", or specific notes).
@@ -1377,6 +1388,7 @@ Respond with ONLY a valid JSON object matching this structure:
       "industry": "...",
       "linkedIn": "...",
       "coachingJourney": "...",
+      "programCategory": "TASC Essentials",
       "otherPrograms": "...",
       "cmm": "...",
       "tcc": "...",
@@ -1435,6 +1447,7 @@ Respond with ONLY a valid JSON object matching this structure:
       industry: (p.industry || "").trim(),
       linkedIn: (p.linkedIn || "").trim(),
       coachingJourney: (p.coachingJourney || "TASC").trim(),
+      programCategory: (p.programCategory || "TASC Essentials").trim() || "TASC Essentials",
       otherPrograms: (p.otherPrograms || "").trim(),
       cmm: (p.cmm || "").trim(),
       tcc: (p.tcc || "").trim(),

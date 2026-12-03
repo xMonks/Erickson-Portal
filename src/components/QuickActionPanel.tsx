@@ -7,6 +7,7 @@ import {
   Search, Calendar, DollarSign, Building2, User, Phone, MapPin, 
   Briefcase, GraduationCap, Link2, Plus, Sparkles, ChevronRight, Eye
 } from "lucide-react";
+import { DEFAULT_PROGRAM_CATEGORY, PROGRAM_CATEGORY_OPTIONS, normalizeProgramCategory } from "../utils/programCategory";
 
 // Predefined templates matching ResourcesView.tsx
 interface Template {
@@ -1282,6 +1283,7 @@ interface Participant {
   lastName: string;
   email: string;
   batchNumber?: string;
+  programCategory?: string;
   company?: string;
   designation?: string;
   city?: string;
@@ -1323,6 +1325,7 @@ export default function QuickActionPanel({ isOpen, onClose, currentUser }: Quick
     industry: "",
     linkedIn: "",
     coachingJourney: "Erickson Essentials Part I & II",
+    programCategory: DEFAULT_PROGRAM_CATEGORY,
     leadSource: "",
     clientPartner: currentUser,
     totalAmount: "",
@@ -1368,6 +1371,7 @@ export default function QuickActionPanel({ isOpen, onClose, currentUser }: Quick
           industry: p.industry || prev.industry,
           linkedIn: p.linkedIn || prev.linkedIn,
           coachingJourney: p.coachingJourney || prev.coachingJourney,
+          programCategory: p.programCategory ? normalizeProgramCategory(p.programCategory) : prev.programCategory,
           otherPrograms: p.otherPrograms || prev.otherPrograms,
           cmm: p.cmm || prev.cmm,
           tcc: p.tcc || prev.tcc,
@@ -1426,9 +1430,13 @@ export default function QuickActionPanel({ isOpen, onClose, currentUser }: Quick
         const snap = await getDocs(collection(db, "participants"));
         const list: Participant[] = [];
         const batchSet = new Set<string>();
-        snap.forEach(doc => {
-          const data = doc.data();
-          list.push({ id: doc.id, ...data } as Participant);
+        snap.forEach(docSnap => {
+          const data = docSnap.data();
+          list.push({
+            id: docSnap.id,
+            ...data,
+            programCategory: normalizeProgramCategory(data.programCategory),
+          } as Participant);
           if (data.batchNumber) batchSet.add(data.batchNumber);
         });
         setParticipants(list);
@@ -1578,6 +1586,7 @@ export default function QuickActionPanel({ isOpen, onClose, currentUser }: Quick
         industry: addForm.industry,
         linkedIn: addForm.linkedIn,
         coachingJourney: addForm.coachingJourney,
+        programCategory: normalizeProgramCategory(addForm.programCategory),
         leadSource: addForm.leadSource,
         clientPartner: addForm.clientPartner,
         totalAmount: total,
@@ -1612,6 +1621,7 @@ export default function QuickActionPanel({ isOpen, onClose, currentUser }: Quick
         industry: "",
         linkedIn: "",
         coachingJourney: "Erickson Essentials Part I & II",
+        programCategory: DEFAULT_PROGRAM_CATEGORY,
         leadSource: "",
         clientPartner: currentUser,
         totalAmount: "",
@@ -2081,6 +2091,25 @@ export default function QuickActionPanel({ isOpen, onClose, currentUser }: Quick
                         className="w-full px-4 py-2.5 bg-white/5 border border-white/10 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/30 text-sm"
                       />
                     </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-bold text-slate-400 flex items-center gap-1">
+                      <GraduationCap className="w-3.5 h-3.5" /> Program Category
+                    </label>
+                    <input
+                      type="text"
+                      list="quick-program-category-suggestions"
+                      placeholder={DEFAULT_PROGRAM_CATEGORY}
+                      value={addForm.programCategory}
+                      onChange={(e) => setAddForm(prev => ({ ...prev, programCategory: e.target.value }))}
+                      className="w-full px-4 py-2.5 bg-white/5 border border-white/10 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/30 text-sm"
+                    />
+                    <datalist id="quick-program-category-suggestions">
+                      {PROGRAM_CATEGORY_OPTIONS.map((option) => (
+                        <option key={option} value={option} />
+                      ))}
+                    </datalist>
                   </div>
 
                   <div className="border-t border-white/5 pt-4 my-2">

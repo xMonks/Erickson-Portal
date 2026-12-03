@@ -823,6 +823,7 @@ async function startServer() {
     const totalParticipants = participants.length;
     
     const batchCounts: Record<string, number> = {};
+    const categoryCounts: Record<string, number> = {};
     const cityCounts: Record<string, number> = {};
     const industryCounts: Record<string, number> = {};
     const sourceCounts: Record<string, number> = {};
@@ -843,6 +844,7 @@ async function startServer() {
 
     participants.forEach((p, idx) => {
       const b = p.batchNumber ? String(p.batchNumber) : 'Unassigned';
+      const cat = (typeof p.programCategory === 'string' ? p.programCategory.trim() : '') || 'TASC Essentials';
       const rawLs = (p.leadSource || '').trim().replace(/\s+/g, ' ');
       const normalizedLs = rawLs
         ? (/^self[-\s]*created$/i.test(rawLs) ? 'Self Created' : rawLs.replace(/\b\w/g, (c: string) => c.toUpperCase()))
@@ -850,6 +852,7 @@ async function startServer() {
       const s = normalizedLs || 'Direct/Referral';
       const c = p.city || 'Not specified';
 
+      categoryCounts[cat] = (categoryCounts[cat] || 0) + 1;
       if (p.batchNumber) batchCounts[p.batchNumber] = (batchCounts[p.batchNumber] || 0) + 1;
       if (p.city) cityCounts[p.city] = (cityCounts[p.city] || 0) + 1;
       if (p.industry) industryCounts[p.industry] = (industryCounts[p.industry] || 0) + 1;
@@ -891,7 +894,8 @@ async function startServer() {
       batchCityMatrix[b][c] = (batchCityMatrix[b][c] || 0) + 1;
 
       // Compile sanitized record
-      rawParticipantRows.push(`Record #${idx+1}: Batch ${b} | Lead Source: ${s} | City: ${c} | Fee: INR ${fee} | Paid: INR ${received} | Status: ${status}`);
+      const catLabel = (typeof p.programCategory === 'string' ? p.programCategory.trim() : '') || 'TASC Essentials';
+      rawParticipantRows.push(`Record #${idx+1}: Program: ${catLabel} | Batch ${b} | Lead Source: ${s} | City: ${c} | Fee: INR ${fee} | Paid: INR ${received} | Status: ${status}`);
     });
 
     let matrixStr = "";
@@ -930,6 +934,8 @@ Generated at UTC: ${new Date().toISOString()}
 
 ## SUMMARY OF ENROLLMENT
 - **Total Registered Students (All Batches/Cohorts):** ${totalParticipants} students
+- **Program Category Distributions:**
+${Object.entries(categoryCounts).map(([cat, c]) => `  - ${cat}: ${c} students`).join('\n')}
 - **Cohort (Batch) Distributions:**
 ${Object.entries(batchCounts).map(([b, c]) => `  - Batch ${b}: ${c} students`).join('\n')}
 
@@ -1266,6 +1272,7 @@ ${context}
       linkedIn: "",
       profilePicture: "",
       coachingJourney: "TASC",
+      programCategory: "TASC Essentials",
       otherPrograms: "",
       cmm: "",
       tcc: "",
@@ -1407,6 +1414,7 @@ ${context}
       linkedIn: "",
       profilePicture: "",
       coachingJourney: "TASC",
+      programCategory: "TASC Essentials",
       otherPrograms: "",
       cmm: "",
       tcc: "",
@@ -1446,6 +1454,9 @@ ${context}
         p.clientPartner = line.substring(line.indexOf(":") + 1).trim();
       } else if (lower.startsWith("source:") || lower.startsWith("lead source:")) {
         p.leadSource = line.substring(line.indexOf(":") + 1).trim();
+      } else if (lower.startsWith("program category:") || lower.startsWith("category:")) {
+        const val = line.substring(line.indexOf(":") + 1).trim();
+        if (val) p.programCategory = val;
       } else if (lower.startsWith("linkedin:")) {
         p.linkedIn = line.substring(line.indexOf(":") + 1).trim();
       } else if (lower.startsWith("photo:") || lower.startsWith("photo url:") || lower.startsWith("image:") || lower.startsWith("avatar:") || lower.startsWith("picture:")) {
@@ -1674,6 +1685,7 @@ Requirements:
 - industry: string (Industry/domain).
 - linkedIn: string (LinkedIn URL).
 - coachingJourney: string (e.g. "TASC").
+- programCategory: string (Default "TASC Essentials" unless explicitly specified).
 - otherPrograms: string.
 - cmm: string.
 - tcc: string.
@@ -1703,6 +1715,7 @@ Respond with ONLY a valid JSON object matching this structure:
       "industry": "...",
       "linkedIn": "...",
       "coachingJourney": "...",
+      "programCategory": "TASC Essentials",
       "otherPrograms": "...",
       "cmm": "...",
       "tcc": "...",
@@ -1779,6 +1792,7 @@ Respond with ONLY a valid JSON object matching this structure:
           industry: (p.industry || "").replace(/[\t\r\n]/g, "").trim(),
           linkedIn: (p.linkedIn || "").replace(/[\t\r\n]/g, "").trim(),
           coachingJourney: (p.coachingJourney || "TASC").replace(/[\t\r\n]/g, "").trim(),
+          programCategory: (p.programCategory || "TASC Essentials").replace(/[\t\r\n]/g, "").trim() || "TASC Essentials",
           otherPrograms: (p.otherPrograms || "").replace(/[\t\r\n]/g, "").trim(),
           cmm: (p.cmm || "").replace(/[\t\r\n]/g, "").trim(),
           tcc: (p.tcc || "").replace(/[\t\r\n]/g, "").trim(),

@@ -3,9 +3,10 @@ import { motion, AnimatePresence } from "motion/react";
 import Papa from "papaparse";
 import * as XLSX from "xlsx";
 import { saveAs } from "file-saver";
-import { collection, doc, onSnapshot, query } from "firebase/firestore";
+import { collection, doc, onSnapshot, query, writeBatch } from "firebase/firestore";
 import { db } from "./firebase";
 import { Users, FileText, Send, Mail, User, CheckCircle2, AlertCircle, Eye, Calendar, Clock, Video, ChevronRight, Loader2, Lock, Upload, Download, Trash2, Zap, Menu } from "lucide-react";
+import { DEFAULT_PROGRAM_CATEGORY, normalizeProgramCategory } from "./utils/programCategory";
 import ParticipantsView from "./components/ParticipantsView";
 import DeveloperView from "./components/DeveloperView";
 import ResourcesView from "./components/ResourcesView";
@@ -151,6 +152,7 @@ export default function App() {
   const [availableBatches, setAvailableBatches] = useState<string[]>([]);
   const [selectedBatch, setSelectedBatch] = useState<string>("");
   const [participants, setParticipants] = useState<any[]>([]);
+  const hasBackfilledProgramCategoryRef = useRef(false);
 
   useEffect(() => {
     if (!isLoggedIn) return;
@@ -158,15 +160,45 @@ export default function App() {
     const unsubscribe = onSnapshot(q, (snapshot) => {
       const batches = new Set<string>();
       const parts: any[] = [];
-      snapshot.forEach((doc) => {
-        const data = doc.data();
-        parts.push({ id: doc.id, ...data });
+      const docsToBackfill: string[] = [];
+      snapshot.forEach((docSnap) => {
+        const data = docSnap.data();
+        const rawProgramCategory = typeof data.programCategory === 'string' ? data.programCategory.trim() : '';
+        if (!rawProgramCategory) {
+          docsToBackfill.push(docSnap.id);
+        }
+        parts.push({
+          id: docSnap.id,
+          ...data,
+          programCategory: normalizeProgramCategory(data.programCategory),
+        });
         if (data.batchNumber) {
           batches.add(data.batchNumber);
         }
       });
       setParticipants(parts);
       setAvailableBatches(Array.from(batches).sort((a, b) => parseInt(a) - parseInt(b)));
+
+      if (!hasBackfilledProgramCategoryRef.current && docsToBackfill.length > 0) {
+        hasBackfilledProgramCategoryRef.current = true;
+        (async () => {
+          try {
+            for (let i = 0; i < docsToBackfill.length; i += 400) {
+              const chunk = docsToBackfill.slice(i, i + 400);
+              const batch = writeBatch(db);
+              chunk.forEach((id) => {
+                batch.update(doc(db, 'participants', id), {
+                  programCategory: DEFAULT_PROGRAM_CATEGORY,
+                });
+              });
+              await batch.commit();
+            }
+          } catch (err) {
+            console.error("Failed to backfill programCategory:", err);
+            hasBackfilledProgramCategoryRef.current = false;
+          }
+        })();
+      }
     });
 
     const settingsRef = doc(db, 'settings', 'calendarLinks');
@@ -230,6 +262,7 @@ export default function App() {
   };
 
   const handleLogout = () => {
+    hasBackfilledProgramCategoryRef.current = false;
     setIsLoggedIn(false);
     setCurrentUser("");
     localStorage.removeItem("isLoggedIn");

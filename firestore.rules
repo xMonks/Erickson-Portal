@@ -23,6 +23,7 @@ service cloud.firestore {
     //   - industry: string (optional)
     //   - linkedIn: string (optional)
     //   - coachingJourney: string (optional)
+    //   - programCategory: string (optional)
     //   - otherPrograms: string (optional)
     //   - cmm: string (optional)
     //   - tcc: string (optional)
@@ -82,6 +83,7 @@ service cloud.firestore {
              isValidOptionalString('industry', 0, 100) &&
              isValidOptionalString('linkedIn', 0, 500) &&
              isValidOptionalString('coachingJourney', 0, 100) &&
+             isValidOptionalString('programCategory', 0, 100) &&
              isValidOptionalString('otherPrograms', 0, 200) &&
              isValidOptionalString('cmm', 0, 50) &&
              isValidOptionalString('tcc', 0, 50) &&

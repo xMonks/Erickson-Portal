@@ -6,6 +6,7 @@ import { motion } from 'motion/react';
 import { saveAs } from 'file-saver';
 import { normalizeClientPartner, matchesClientPartner } from '../utils/clientPartner';
 import { normalizeLeadSource } from '../utils/leadSource';
+import { DEFAULT_PROGRAM_CATEGORY, normalizeProgramCategory } from '../utils/programCategory';
 
 interface Participant {
   id: string;
@@ -20,6 +21,7 @@ interface Participant {
   tcc: string;
   tlc: string;
   coachingJourney?: string;
+  programCategory?: string;
   clientPartner?: string;
   leadSource?: string;
   createdAt: string;
@@ -61,24 +63,48 @@ const getBatchPipelineTargets = (batchId: string) =>
   isWeekendBatch(batchId) ? { marketing: 11, self: 7 } : { marketing: 22, self: 14 };
 
 const QUARTER_OPTIONS = [
-  { id: 'q1', label: 'Q1 (Jan-Mar)', shortLabel: 'Q1' },
-  { id: 'q2', label: 'Q2 (Apr-Jun)', shortLabel: 'Q2' },
-  { id: 'q3', label: 'Q3 (Jul-Sep)', shortLabel: 'Q3' },
-  { id: 'q4', label: 'Q4 (Oct-Dec)', shortLabel: 'Q4' },
+  { id: 'q1', label: 'Q1 (Apr-Jun)', shortLabel: 'Q1' },
+  { id: 'q2', label: 'Q2 (Jul-Sep)', shortLabel: 'Q2' },
+  { id: 'q3', label: 'Q3 (Oct-Dec)', shortLabel: 'Q3' },
+  { id: 'q4', label: 'Q4 (Jan-Mar)', shortLabel: 'Q4' },
 ] as const;
+
+const getQuarterFromDate = (dateStr?: string): string => {
+  if (!dateStr) return '';
+  const month = parseInt(dateStr.split('-')[1] || '', 10);
+  if (isNaN(month)) return '';
+  if (month >= 4 && month <= 6) return 'q1';
+  if (month >= 7 && month <= 9) return 'q2';
+  if (month >= 10 && month <= 12) return 'q3';
+  if (month >= 1 && month <= 3) return 'q4';
+  return '';
+};
+
+const getFinancialYearFromDate = (dateStr?: string): string => {
+  if (!dateStr) return '';
+  const parts = dateStr.split('-');
+  const year = parseInt(parts[0] || '', 10);
+  const month = parseInt(parts[1] || '', 10);
+  if (isNaN(year) || isNaN(month)) return '';
+  const fyStartYear = month >= 4 ? year : year - 1;
+  const fyEndShort = String((fyStartYear + 1) % 100).padStart(2, '0');
+  return `${fyStartYear}-${fyEndShort}`;
+};
 
 export default function SummaryIntelligenceView({ currentUser = 'admin' }: SummaryIntelligenceViewProps) {
   const [participants, setParticipants] = useState<Participant[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedBatch, setSelectedBatch] = useState<string>('all');
   const [selectedYear, setSelectedYear] = useState<string>('all');
+  const [selectedFinancialYear, setSelectedFinancialYear] = useState<string>('all');
   const [selectedQuarters, setSelectedQuarters] = useState<string[]>([]);
   const [isQuarterDropdownOpen, setIsQuarterDropdownOpen] = useState(false);
   const quarterDropdownRef = useRef<HTMLDivElement>(null);
   const [selectedSchedule, setSelectedSchedule] = useState<'all' | 'weekday' | 'weekend'>('all');
+  const [selectedProgramCategory, setSelectedProgramCategory] = useState<string>('all');
   const [showAllBatches, setShowAllBatches] = useState(false);
   const [expandedBatchIds, setExpandedBatchIds] = useState<string[]>(['68']);
-  const [reportYear, setReportYear] = useState<string>('2026');
+  const [reportPeriod, setReportPeriod] = useState<string>('fy:2026-27');
   const [expandedOwnerNames, setExpandedOwnerNames] = useState<string[]>([]);
   const [roiBatches, setRoiBatches] = useState<any[]>(DEFAULT_BATCH_RECORDS);
 
@@ -135,7 +161,11 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
         snapshot.forEach((docSnap) => {
           const p = docSnap.data() as Participant;
           if (isGlobalUser || matchesClientPartner(p.clientPartner, currentUser)) {
-            data.push({ id: docSnap.id, ...p });
+            data.push({
+              id: docSnap.id,
+              ...p,
+              programCategory: normalizeProgramCategory(p.programCategory),
+            });
           }
         });
         setParticipants(data);
@@ -191,6 +221,14 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
     return Array.from(batches).sort((a, b) => (parseInt(a) || 0) - (parseInt(b) || 0));
   }, [participants, roiBatches]);
 
+  const availableProgramCategories = useMemo(() => {
+    const categories = new Set<string>([DEFAULT_PROGRAM_CATEGORY]);
+    participants.forEach((p) => {
+      categories.add(normalizeProgramCategory(p.programCategory));
+    });
+    return Array.from(categories).sort();
+  }, [participants]);
+
   // Extract years from configured batches in roiData
   const availableYears = useMemo(() => {
     const years = new Set<string>();
@@ -209,7 +247,21 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
     return Array.from(years).sort((a, b) => b.localeCompare(a));
   }, [roiBatches]);
 
-  // Filter batch options dynamically based on selected year & quarter
+  // Extract financial years (Apr - Mar) from configured batches in roiData
+  const availableFinancialYears = useMemo(() => {
+    const fys = new Set<string>();
+    roiBatches.forEach((b) => {
+      const fy = getFinancialYearFromDate(b.startDate);
+      if (fy) fys.add(fy);
+    });
+    if (fys.size === 0) {
+      fys.add('2026-27');
+      fys.add('2025-26');
+    }
+    return Array.from(fys).sort((a, b) => b.localeCompare(a));
+  }, [roiBatches]);
+
+  // Filter batch options dynamically based on selected year, financial year, quarter & schedule
   const filteredAvailableBatches = useMemo(() => {
     return availableBatches.filter((batchId) => {
       const batchConfig = roiBatches.find((b) => b.id === batchId);
@@ -221,19 +273,13 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
         if (year !== selectedYear) return false;
       }
 
+      if (selectedFinancialYear !== 'all') {
+        if (getFinancialYearFromDate(startDate) !== selectedFinancialYear) return false;
+      }
+
       if (selectedQuarters.length > 0) {
-        if (!startDate) return false;
-        const monthStr = startDate.split('-')[1];
-        const month = parseInt(monthStr);
-        if (isNaN(month)) return false;
-
-        let q = '';
-        if (month >= 1 && month <= 3) q = 'q1';
-        else if (month >= 4 && month <= 6) q = 'q2';
-        else if (month >= 7 && month <= 9) q = 'q3';
-        else if (month >= 10 && month <= 12) q = 'q4';
-
-        if (!selectedQuarters.includes(q)) return false;
+        const q = getQuarterFromDate(startDate);
+        if (!q || !selectedQuarters.includes(q)) return false;
       }
 
       if (selectedSchedule === 'weekend' && !isWeekendBatch(batchId)) return false;
@@ -241,7 +287,7 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
 
       return true;
     });
-  }, [availableBatches, roiBatches, selectedYear, selectedQuarters, selectedSchedule]);
+  }, [availableBatches, roiBatches, selectedYear, selectedFinancialYear, selectedQuarters, selectedSchedule]);
 
   // Reset selectedBatch to 'all' if the selected batch is no longer in the filtered list
   useEffect(() => {
@@ -260,7 +306,12 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
         const startDate = batchConfig?.startDate || 'Not Configured';
         const batchName = batchConfig?.name || `Batch ${batchId}`;
 
-        const batchParticipants = participants.filter((p) => p.batchNumber === batchId);
+        const batchParticipants = participants.filter(
+          (p) =>
+            p.batchNumber === batchId &&
+            (selectedProgramCategory === 'all' ||
+              normalizeProgramCategory(p.programCategory) === selectedProgramCategory)
+        );
         const enrollmentCount = batchParticipants.length;
 
         let marketingCount = 0;
@@ -417,7 +468,7 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
         const bNum = parseInt(b.id) || 0;
         return bNum - aNum;
       });
-  }, [selectedBatch, filteredAvailableBatches, roiBatches, participants, isGlobalUser, currentUser]);
+  }, [selectedBatch, selectedProgramCategory, filteredAvailableBatches, roiBatches, participants, isGlobalUser, currentUser]);
 
   // Auto-expand first visible batch when selecting a single batch
   useEffect(() => {
@@ -430,35 +481,77 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
     return showAllBatches ? batchesTableData : batchesTableData.slice(0, 5);
   }, [batchesTableData, showAllBatches]);
 
-  // Active year for the Lead Owner-Wise Yearly Report
-  const activeReportYear = useMemo(() => {
-    if (selectedYear !== 'all') return selectedYear;
+  // Active period (Financial Year Apr-Mar or Calendar Year Jan-Dec) for the Lead Owner-Wise Yearly Report
+  const activeReportPeriod = useMemo(() => {
+    if (selectedFinancialYear !== 'all') {
+      return {
+        key: `fy:${selectedFinancialYear}`,
+        type: 'fy' as const,
+        value: selectedFinancialYear,
+        label: `FY ${selectedFinancialYear}`,
+      };
+    }
+    if (selectedYear !== 'all') {
+      return {
+        key: `cal:${selectedYear}`,
+        type: 'cal' as const,
+        value: selectedYear,
+        label: selectedYear,
+      };
+    }
     if (selectedBatch !== 'all') {
       const cfg = roiBatches.find((b) => b.id === selectedBatch);
-      const yr = cfg?.startDate?.split('-')[0];
-      if (yr && yr.length === 4) return yr;
+      const fy = getFinancialYearFromDate(cfg?.startDate);
+      if (fy) {
+        return {
+          key: `fy:${fy}`,
+          type: 'fy' as const,
+          value: fy,
+          label: `FY ${fy}`,
+        };
+      }
     }
-    if (availableYears.includes(reportYear)) return reportYear;
-    return availableYears[0] || '2026';
-  }, [selectedYear, selectedBatch, roiBatches, availableYears, reportYear]);
+    if (reportPeriod.startsWith('fy:')) {
+      const fyVal = reportPeriod.slice(3);
+      if (availableFinancialYears.includes(fyVal)) {
+        return { key: reportPeriod, type: 'fy' as const, value: fyVal, label: `FY ${fyVal}` };
+      }
+    } else if (reportPeriod.startsWith('cal:')) {
+      const calVal = reportPeriod.slice(4);
+      if (availableYears.includes(calVal)) {
+        return { key: reportPeriod, type: 'cal' as const, value: calVal, label: calVal };
+      }
+    }
+    const fallbackFy = availableFinancialYears[0] || '2026-27';
+    return {
+      key: `fy:${fallbackFy}`,
+      type: 'fy' as const,
+      value: fallbackFy,
+      label: `FY ${fallbackFy}`,
+    };
+  }, [selectedFinancialYear, selectedYear, selectedBatch, roiBatches, availableFinancialYears, availableYears, reportPeriod]);
 
-  // Chronological batches for the active report year (respecting quarter & batch filters if applied)
+  // Chronological batches for the active report period (respecting year, FY, quarter, schedule & batch filters)
   const yearlyReportBatches = useMemo(() => {
     return roiBatches
       .filter((b) => {
         if (!b.startDate) return false;
-        const [yr, monthStr] = b.startDate.split('-');
-        if (yr !== activeReportYear) return false;
+        const yr = b.startDate.split('-')[0];
+
+        if (activeReportPeriod.type === 'fy') {
+          if (getFinancialYearFromDate(b.startDate) !== activeReportPeriod.value) return false;
+        } else {
+          if (yr !== activeReportPeriod.value) return false;
+        }
+
+        if (selectedYear !== 'all' && yr !== selectedYear) return false;
+        if (selectedFinancialYear !== 'all' && getFinancialYearFromDate(b.startDate) !== selectedFinancialYear) {
+          return false;
+        }
 
         if (selectedQuarters.length > 0) {
-          const month = parseInt(monthStr);
-          if (isNaN(month)) return false;
-          let q = '';
-          if (month >= 1 && month <= 3) q = 'q1';
-          else if (month >= 4 && month <= 6) q = 'q2';
-          else if (month >= 7 && month <= 9) q = 'q3';
-          else if (month >= 10 && month <= 12) q = 'q4';
-          if (!selectedQuarters.includes(q)) return false;
+          const q = getQuarterFromDate(b.startDate);
+          if (!q || !selectedQuarters.includes(q)) return false;
         }
 
         if (selectedSchedule === 'weekend' && !isWeekendBatch(b.id)) return false;
@@ -469,7 +562,7 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
         return true;
       })
       .sort((a, b) => (parseInt(a.id) || 0) - (parseInt(b.id) || 0));
-  }, [roiBatches, activeReportYear, selectedQuarters, selectedSchedule, selectedBatch]);
+  }, [roiBatches, activeReportPeriod, selectedYear, selectedFinancialYear, selectedQuarters, selectedSchedule, selectedBatch]);
 
   // Lead Owner-wise yearly report data
   const leadOwnerYearlyReport = useMemo(() => {
@@ -528,6 +621,12 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
 
     participants.forEach((p) => {
       if (!batchIdSet.has(p.batchNumber)) return;
+      if (
+        selectedProgramCategory !== 'all' &&
+        normalizeProgramCategory(p.programCategory) !== selectedProgramCategory
+      ) {
+        return;
+      }
 
       const owner = normalizeClientPartner(p.clientPartner);
       const isCore = (CORE_OWNERS as readonly string[]).includes(owner);
@@ -604,7 +703,7 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
       totalCoreTarget,
       batchCount,
     };
-  }, [yearlyReportBatches, participants, isGlobalUser, currentUser]);
+  }, [yearlyReportBatches, participants, selectedProgramCategory, isGlobalUser, currentUser]);
 
   const handleExportLeadOwnerCsv = () => {
     const escapeCsv = (val: string | number) => {
@@ -621,7 +720,7 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
       'Marketing Leads',
       'Non-Marketing Leads',
       ...yearlyReportBatches.map((b) => `Batch ${b.id} (${isWeekendBatch(b.id) ? 'Weekend' : 'Weekday'})`),
-      `Total (${activeReportYear})`,
+      `Total (${activeReportPeriod.label})`,
       'Annual Target',
       'Target Attainment %',
       'Yearly Share %',
@@ -671,7 +770,7 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
     );
 
     const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
-    saveAs(blob, `SI_Lead_Owner_Yearly_Report_${activeReportYear}.csv`);
+    saveAs(blob, `SI_Lead_Owner_Yearly_Report_${activeReportPeriod.label.replace(/\s+/g, '_')}.csv`);
   };
 
   if (loading) {
@@ -700,8 +799,8 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
         </div>
 
         {/* Modern Bento Filters */}
-        <div className="flex flex-wrap items-center gap-4">
-          {/* Year Select */}
+        <div className="flex flex-wrap items-center gap-3">
+          {/* Calendar Year Select */}
           <div className="flex items-center gap-2 bg-slate-50 border border-slate-100 px-3 py-1.5 rounded-2xl">
             <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Year</span>
             <select
@@ -713,6 +812,31 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
               {availableYears.map((year) => (
                 <option key={year} value={year}>
                   {year}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {/* Financial Year Select (Apr - Mar) */}
+          <div
+            className={`flex items-center gap-2 border px-3 py-1.5 rounded-2xl transition-colors ${
+              selectedFinancialYear !== 'all'
+                ? 'bg-blue-50/70 border-blue-200'
+                : 'bg-slate-50 border-slate-100'
+            }`}
+          >
+            <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider whitespace-nowrap">
+              Financial Year
+            </span>
+            <select
+              value={selectedFinancialYear}
+              onChange={(e) => setSelectedFinancialYear(e.target.value)}
+              className="bg-transparent text-xs font-bold text-slate-700 focus:outline-none cursor-pointer pr-1"
+            >
+              <option value="all">All FY (Apr-Mar)</option>
+              {availableFinancialYears.map((fy) => (
+                <option key={fy} value={fy}>
+                  FY {fy} (Apr-Mar)
                 </option>
               ))}
             </select>
@@ -843,6 +967,23 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
               {filteredAvailableBatches.map((batch) => (
                 <option key={batch} value={batch}>
                   Batch {batch} {isWeekendBatch(batch) ? '(Weekend)' : ''}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {/* Program Category Select */}
+          <div className="flex items-center gap-2 bg-slate-50 border border-slate-100 px-3 py-1.5 rounded-2xl">
+            <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Program</span>
+            <select
+              value={selectedProgramCategory}
+              onChange={(e) => setSelectedProgramCategory(e.target.value)}
+              className="bg-transparent text-xs font-bold text-slate-700 focus:outline-none cursor-pointer pr-1"
+            >
+              <option value="all">All Programs</option>
+              {availableProgramCategories.map((cat) => (
+                <option key={cat} value={cat}>
+                  {cat}
                 </option>
               ))}
             </select>
@@ -1477,7 +1618,7 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
               </div>
               <div>
                 <h3 className="text-sm font-black text-slate-950 tracking-tight">
-                  Lead Owner-Wise Yearly Report ({activeReportYear})
+                  Lead Owner-Wise Yearly Report ({activeReportPeriod.label})
                 </h3>
                 <p className="text-[11px] text-slate-500 font-medium mt-0.5">
                   Annual counselor enrollment breakdown, target progress & batch-by-batch performance across{' '}
@@ -1485,6 +1626,8 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
                     {leadOwnerYearlyReport.batchCount}{' '}
                     {leadOwnerYearlyReport.batchCount === 1 ? 'cohort' : 'cohorts'}
                   </span>
+                  {selectedYear !== 'all' ? ` · ${selectedYear}` : ''}
+                  {selectedFinancialYear !== 'all' ? ` · FY ${selectedFinancialYear}` : ''}
                   {selectedQuarters.length > 0 && selectedQuarters.length < QUARTER_OPTIONS.length
                     ? ` · ${QUARTER_OPTIONS.filter((q) => selectedQuarters.includes(q.id))
                         .map((q) => q.shortLabel)
@@ -1500,25 +1643,36 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
-            {/* Report Year Selector */}
+            {/* Report Period Selector (Financial Year Apr-Mar or Calendar Year) */}
             <div className="flex items-center gap-2 bg-slate-50 border border-slate-100 px-3 py-1.5 rounded-2xl">
-              <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Report Year</span>
+              <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Report Period</span>
               <select
-                value={activeReportYear}
+                value={activeReportPeriod.key}
                 onChange={(e) => {
-                  const nextYear = e.target.value;
-                  setReportYear(nextYear);
-                  if (selectedYear !== 'all') {
-                    setSelectedYear(nextYear);
+                  const nextVal = e.target.value;
+                  setReportPeriod(nextVal);
+                  if (nextVal.startsWith('fy:') && selectedFinancialYear !== 'all') {
+                    setSelectedFinancialYear(nextVal.slice(3));
+                  } else if (nextVal.startsWith('cal:') && selectedYear !== 'all') {
+                    setSelectedYear(nextVal.slice(4));
                   }
                 }}
                 className="bg-transparent text-xs font-bold text-slate-700 focus:outline-none cursor-pointer pr-1"
               >
-                {availableYears.map((yr) => (
-                  <option key={yr} value={yr}>
-                    {yr}
-                  </option>
-                ))}
+                <optgroup label="Financial Year (Apr-Mar)">
+                  {availableFinancialYears.map((fy) => (
+                    <option key={`fy:${fy}`} value={`fy:${fy}`}>
+                      FY {fy} (Apr-Mar)
+                    </option>
+                  ))}
+                </optgroup>
+                <optgroup label="Calendar Year (Jan-Dec)">
+                  {availableYears.map((yr) => (
+                    <option key={`cal:${yr}`} value={`cal:${yr}`}>
+                      {yr}
+                    </option>
+                  ))}
+                </optgroup>
               </select>
             </div>
 
@@ -1538,7 +1692,7 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
           {/* Yearly Overview Card */}
           <div className="bg-slate-50/70 p-4 rounded-2xl border border-slate-100 flex flex-col justify-between">
             <div className="flex items-center justify-between text-[10px] font-extrabold text-slate-400 uppercase tracking-wider">
-              <span>{activeReportYear} Total Enrolled</span>
+              <span>{activeReportPeriod.label} Total Enrolled</span>
               <span className="inline-flex items-center gap-1 text-blue-600">
                 <Target className="w-3 h-3" />
                 Target: {leadOwnerYearlyReport.totalCoreTarget}
@@ -1678,7 +1832,7 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
                     colSpan={6 + yearlyReportBatches.length}
                     className="py-10 text-center text-slate-400 italic font-normal"
                   >
-                    No cohorts found for {activeReportYear} with the current filters
+                    No cohorts found for {activeReportPeriod.label} with the current filters
                   </td>
                 </tr>
               ) : (
@@ -1848,7 +2002,7 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
                                 <div className="flex items-center justify-between">
                                   <h4 className="text-xs font-black text-slate-900 flex items-center gap-1.5">
                                     <TrendingUp className="w-3.5 h-3.5 text-blue-600" />
-                                    {row.owner} — {activeReportYear} Batch-Wise Target Comparison
+                                    {row.owner} — {activeReportPeriod.label} Batch-Wise Target Comparison
                                   </h4>
                                   {row.isCore && (
                                     <span className="text-[10px] font-bold text-slate-500 bg-slate-100 px-2 py-0.5 rounded-md">
@@ -2026,7 +2180,7 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
             {yearlyReportBatches.length > 0 && (
               <tfoot>
                 <tr className="border-t-2 border-slate-200 bg-slate-50/70 text-xs font-extrabold text-slate-900">
-                  <td className="py-3.5 pr-4 rounded-bl-xl">Yearly Total ({activeReportYear})</td>
+                  <td className="py-3.5 pr-4 rounded-bl-xl">Yearly Total ({activeReportPeriod.label})</td>
                   <td className="py-3.5 px-3 text-center font-mono text-emerald-700">
                     {leadOwnerYearlyReport.totalMarketing}
                   </td>

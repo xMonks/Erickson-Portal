@@ -7,6 +7,7 @@ import {
 } from "lucide-react";
 import { collection, doc, writeBatch } from "firebase/firestore";
 import { db } from "../firebase";
+import { DEFAULT_PROGRAM_CATEGORY, PROGRAM_CATEGORY_OPTIONS, normalizeProgramCategory } from "../utils/programCategory";
 
 export interface ExtractedParticipant {
   firstName: string;
@@ -22,6 +23,7 @@ export interface ExtractedParticipant {
   industry: string;
   linkedIn: string;
   coachingJourney: string;
+  programCategory: string;
   otherPrograms: string;
   cmm: string;
   tcc: string;
@@ -125,7 +127,12 @@ export default function AIParticipantIngestion({
       }
 
       if (data.participants && Array.isArray(data.participants) && data.participants.length > 0) {
-        setParsedParticipants(data.participants);
+        setParsedParticipants(
+          data.participants.map((item: any) => ({
+            ...item,
+            programCategory: normalizeProgramCategory(item.programCategory),
+          }))
+        );
         setSummaryMessage(data.summary || `Extracted ${data.participants.length} participant(s) successfully.`);
         setSourceModel(data.source || "gemini-3.8-flash");
       } else {
@@ -165,6 +172,7 @@ export default function AIParticipantIngestion({
           industry: p.industry || "",
           linkedIn: p.linkedIn || "",
           coachingJourney: p.coachingJourney || "TASC",
+          programCategory: normalizeProgramCategory(p.programCategory),
           otherPrograms: p.otherPrograms || "",
           cmm: p.cmm || "",
           tcc: p.tcc || "",
@@ -364,7 +372,7 @@ export default function AIParticipantIngestion({
                 </p>
               </div>
               <div className="flex flex-wrap justify-center gap-1.5 pt-2 max-w-md">
-                {["firstName", "lastName", "email", "phone", "company", "designation", "batchNumber", "city", "paymentStatus", "totalAmount"].map((f) => (
+                {["firstName", "lastName", "email", "phone", "company", "designation", "batchNumber", "programCategory", "city", "paymentStatus", "totalAmount"].map((f) => (
                   <span key={f} className="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200">
                     {f}
                   </span>
@@ -498,6 +506,21 @@ export default function AIParticipantIngestion({
                           />
                         </div>
                         <div>
+                          <label className="text-[10px] text-slate-500 font-semibold">Program Category</label>
+                          <input
+                            type="text"
+                            list="ai-ingest-program-category-suggestions"
+                            value={p.programCategory ?? DEFAULT_PROGRAM_CATEGORY}
+                            onChange={(e) => updateParticipantField(idx, "programCategory", e.target.value)}
+                            className="w-full px-2 py-1 rounded border border-slate-200 bg-white"
+                          />
+                          <datalist id="ai-ingest-program-category-suggestions">
+                            {PROGRAM_CATEGORY_OPTIONS.map((option) => (
+                              <option key={option} value={option} />
+                            ))}
+                          </datalist>
+                        </div>
+                        <div>
                           <label className="text-[10px] text-slate-500 font-semibold">City</label>
                           <input
                             type="text"
@@ -560,6 +583,10 @@ export default function AIParticipantIngestion({
                         <div className="flex items-center gap-1.5 text-slate-600 truncate">
                           <Layers className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                           <span className="font-semibold text-indigo-700">Batch {p.batchNumber || selectedBatch}</span>
+                        </div>
+                        <div className="flex items-center gap-1.5 text-slate-600 truncate">
+                          <span className="text-[10px] font-semibold text-slate-400">Program:</span>
+                          <span className="font-semibold text-indigo-700 truncate">{normalizeProgramCategory(p.programCategory)}</span>
                         </div>
                         <div className="flex items-center gap-1.5 text-slate-600 truncate">
                           <IndianRupee className="w-3.5 h-3.5 text-slate-400 shrink-0" />

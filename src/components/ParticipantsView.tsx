@@ -9,6 +9,7 @@ import RandomFactWidget from './RandomFactWidget';
 import AIParticipantModal from './AIParticipantModal';
 import { normalizeClientPartner, matchesClientPartner } from '../utils/clientPartner';
 import { normalizeLeadSource, matchesLeadSource } from '../utils/leadSource';
+import { DEFAULT_PROGRAM_CATEGORY, PROGRAM_CATEGORY_OPTIONS, normalizeProgramCategory } from '../utils/programCategory';
 
 // Types
 interface Participant {
@@ -26,6 +27,7 @@ interface Participant {
   industry: string;
   linkedIn: string;
   coachingJourney: string;
+  programCategory?: string;
   otherPrograms: string;
   cmm: string;
   tcc: string;
@@ -44,6 +46,7 @@ interface Participant {
 interface FilterState {
   gender: string[];
   batchNumber: string[];
+  programCategory: string[];
   industry: string[];
   coachingJourney: string[];
   otherPrograms: string[];
@@ -70,6 +73,7 @@ export default function ParticipantsView({ currentUser = 'admin' }: Participants
   const [filters, setFilters] = useState<FilterState>({
     gender: [],
     batchNumber: [],
+    programCategory: [],
     industry: [],
     coachingJourney: [],
     otherPrograms: [],
@@ -289,6 +293,7 @@ export default function ParticipantsView({ currentUser = 'admin' }: Participants
           industry: p.industry || prev.industry || "",
           linkedIn: p.linkedIn || prev.linkedIn || "",
           coachingJourney: p.coachingJourney || prev.coachingJourney || "TASC",
+          programCategory: normalizeProgramCategory(p.programCategory || prev.programCategory),
           otherPrograms: p.otherPrograms || prev.otherPrograms || "",
           cmm: p.cmm || prev.cmm || "",
           tcc: p.tcc || prev.tcc || "",
@@ -313,12 +318,19 @@ export default function ParticipantsView({ currentUser = 'admin' }: Participants
 
   const handleAddNewClick = () => {
     setSelectedParticipant(null);
-    setEditForm({});
+    setEditForm({ programCategory: DEFAULT_PROGRAM_CATEGORY });
     setIsAddingNew(true);
   };
 
   const handleEditClick = () => {
-    setEditForm(selectedParticipant || {});
+    setEditForm(
+      selectedParticipant
+        ? {
+            ...selectedParticipant,
+            programCategory: normalizeProgramCategory(selectedParticipant.programCategory),
+          }
+        : { programCategory: DEFAULT_PROGRAM_CATEGORY }
+    );
     setIsEditing(true);
   };
 
@@ -464,6 +476,7 @@ export default function ParticipantsView({ currentUser = 'admin' }: Participants
         const docRef = doc(collection(db, 'participants'));
         const newParticipant = {
           ...editForm,
+          programCategory: normalizeProgramCategory(editForm.programCategory),
           remainingAmount: (editForm.totalAmount || 0) - (editForm.paymentReceived || 0),
           createdAt: new Date().toISOString()
         };
@@ -481,6 +494,7 @@ export default function ParticipantsView({ currentUser = 'admin' }: Participants
         const docRef = doc(db, 'participants', selectedParticipant.id);
         const updatedData = {
           ...editForm,
+          programCategory: normalizeProgramCategory(editForm.programCategory),
           remainingAmount: (editForm.totalAmount || 0) - (editForm.paymentReceived || 0)
         };
         
@@ -639,8 +653,13 @@ export default function ParticipantsView({ currentUser = 'admin' }: Participants
     
     const unsubscribe = onSnapshot(q, (snapshot) => {
       const data: Participant[] = [];
-      snapshot.forEach((doc) => {
-        data.push({ id: doc.id, ...doc.data() } as Participant);
+      snapshot.forEach((docSnap) => {
+        const raw = docSnap.data();
+        data.push({
+          id: docSnap.id,
+          ...raw,
+          programCategory: normalizeProgramCategory(raw.programCategory),
+        } as Participant);
       });
       setParticipants(data);
       setLoading(false);
@@ -658,6 +677,7 @@ export default function ParticipantsView({ currentUser = 'admin' }: Participants
     const options = {
       gender: new Set<string>(),
       batchNumber: new Set<string>(),
+      programCategory: new Set<string>(),
       industry: new Set<string>(),
       coachingJourney: new Set<string>(),
       otherPrograms: new Set<string>(),
@@ -673,6 +693,7 @@ export default function ParticipantsView({ currentUser = 'admin' }: Participants
     participants.forEach(p => {
       if (p.gender) options.gender.add(p.gender);
       if (p.batchNumber) options.batchNumber.add(p.batchNumber);
+      options.programCategory.add(normalizeProgramCategory(p.programCategory));
       if (p.industry) options.industry.add(p.industry);
       if (p.coachingJourney) options.coachingJourney.add(p.coachingJourney);
       if (p.otherPrograms) options.otherPrograms.add(p.otherPrograms);
@@ -688,6 +709,7 @@ export default function ParticipantsView({ currentUser = 'admin' }: Participants
     return {
       gender: Array.from(options.gender).sort(),
       batchNumber: Array.from(options.batchNumber).sort((a, b) => parseInt(a) - parseInt(b)),
+      programCategory: Array.from(options.programCategory).sort(),
       industry: Array.from(options.industry).sort(),
       coachingJourney: Array.from(options.coachingJourney).sort(),
       otherPrograms: Array.from(options.otherPrograms).sort(),
@@ -716,6 +738,7 @@ export default function ParticipantsView({ currentUser = 'admin' }: Participants
     setFilters({
       gender: [],
       batchNumber: [],
+      programCategory: [],
       industry: [],
       coachingJourney: [],
       otherPrograms: [],
@@ -756,7 +779,8 @@ export default function ParticipantsView({ currentUser = 'admin' }: Participants
         (p.email || '').toLowerCase().includes(lowerSearch) ||
         (p.company || '').toLowerCase().includes(lowerSearch) ||
         (p.industry || '').toLowerCase().includes(lowerSearch) ||
-        (p.designation || '').toLowerCase().includes(lowerSearch)
+        (p.designation || '').toLowerCase().includes(lowerSearch) ||
+        normalizeProgramCategory(p.programCategory).toLowerCase().includes(lowerSearch)
       );
     }
 
@@ -766,6 +790,9 @@ export default function ParticipantsView({ currentUser = 'admin' }: Participants
     }
     if (filters.batchNumber.length > 0) {
       result = result.filter(p => filters.batchNumber.includes(p.batchNumber));
+    }
+    if (filters.programCategory.length > 0) {
+      result = result.filter(p => filters.programCategory.includes(normalizeProgramCategory(p.programCategory)));
     }
     if (filters.industry.length > 0) {
       result = result.filter(p => filters.industry.includes(p.industry));
@@ -841,6 +868,7 @@ export default function ParticipantsView({ currentUser = 'admin' }: Participants
       'Designation': p.designation,
       'Gender': p.gender,
       'Batch Number': p.batchNumber,
+      'Program Category': normalizeProgramCategory(p.programCategory),
       'City': p.city,
       'Industry': p.industry,
       'LinkedIn': p.linkedIn,
@@ -867,7 +895,7 @@ export default function ParticipantsView({ currentUser = 'admin' }: Participants
   const downloadTemplate = () => {
     const headers = [
       'First Name', 'Last Name', 'Email', 'Country Code', 'Phone', 
-      'Company', 'Designation', 'Gender', 'Batch Number', 'City', 
+      'Company', 'Designation', 'Gender', 'Batch Number', 'Program Category', 'City', 
       'Industry', 'LinkedIn', 'Coaching Journey', 'Any other program done from us?', 
       'CMM', 'TCC', 'TLC', 'Client Partner', 'Lead Source', 'Profile Picture URL',
       'Full Address', 'Total Amount', 'Payment Received', 'Remaining Amount', 'Payment Status'
@@ -885,6 +913,7 @@ export default function ParticipantsView({ currentUser = 'admin' }: Participants
         'Designation': 'Manager',
         'Gender': 'Male',
         'Batch Number': '1',
+        'Program Category': DEFAULT_PROGRAM_CATEGORY,
         'City': 'New York',
         'Industry': 'Technology',
         'LinkedIn': 'https://linkedin.com/in/johndoe',
@@ -985,6 +1014,7 @@ export default function ParticipantsView({ currentUser = 'admin' }: Participants
                 setIfValid('industry', rec['Industry']);
                 setIfValid('linkedIn', rec['LinkedIn']);
                 setIfValid('coachingJourney', rec['Coaching Journey']);
+                setIfValid('programCategory', rec['Program Category'] || rec['Program']);
                 setIfValid('otherPrograms', rec['Any other program done from us?']);
                 setIfValid('cmm', rec['CMM']);
                 setIfValid('tcc', rec['TCC']);
@@ -1040,7 +1070,7 @@ export default function ParticipantsView({ currentUser = 'admin' }: Participants
                   }
 
                   batch.set(docRef, { 
-                    firstName: '', lastName: '', countryCode: '', phone: '', company: '', designation: '', gender: '', batchNumber: '', city: '', industry: '', linkedIn: '', coachingJourney: '', otherPrograms: '', cmm: '', tcc: '', tlc: '', clientPartner: '', leadSource: '', profilePicture: '', fullAddress: '', totalAmount: 0, paymentReceived: 0, remainingAmount: 0,
+                    firstName: '', lastName: '', countryCode: '', phone: '', company: '', designation: '', gender: '', batchNumber: '', city: '', industry: '', linkedIn: '', coachingJourney: '', programCategory: DEFAULT_PROGRAM_CATEGORY, otherPrograms: '', cmm: '', tcc: '', tlc: '', clientPartner: '', leadSource: '', profilePicture: '', fullAddress: '', totalAmount: 0, paymentReceived: 0, remainingAmount: 0,
                     ...validFields, 
                     email: email, 
                     createdAt: new Date().toISOString(),
@@ -1219,6 +1249,31 @@ export default function ParticipantsView({ currentUser = 'admin' }: Participants
                       }`}
                     >
                       Batch {batch}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Program Category Filter */}
+              <div className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-sm font-semibold text-gray-900">Program Category</h3>
+                  {filters.programCategory.length > 0 && (
+                    <span className="text-xs text-blue-600 font-medium">{filters.programCategory.length} selected</span>
+                  )}
+                </div>
+                <div className="flex flex-wrap gap-2 max-h-40 overflow-y-auto pr-2 custom-scrollbar">
+                  {filterOptions.programCategory.filter(Boolean).map(category => (
+                    <button
+                      key={category}
+                      onClick={() => toggleFilter('programCategory', category)}
+                      className={`px-3 py-1.5 text-xs rounded-lg border transition-all duration-200 ${
+                        filters.programCategory.includes(category)
+                          ? 'bg-blue-600 text-white border-blue-600 shadow-sm shadow-blue-200'
+                          : 'bg-white text-gray-600 border-gray-200 hover:border-gray-300 hover:bg-gray-50'
+                      }`}
+                    >
+                      {category}
                     </button>
                   ))}
                 </div>
@@ -1562,13 +1617,24 @@ export default function ParticipantsView({ currentUser = 'admin' }: Participants
                       )}
                     </div>
                   </th>
+                  <th 
+                    className="p-4 text-xs font-semibold text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100 transition-colors"
+                    onClick={() => handleSort('programCategory')}
+                  >
+                    <div className="flex items-center gap-1">
+                      Program
+                      {sortConfig?.key === 'programCategory' && (
+                        sortConfig.direction === 'asc' ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />
+                      )}
+                    </div>
+                  </th>
                   <th className="p-4 text-xs font-semibold text-gray-500 uppercase tracking-wider">Journey</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100">
                 {filteredAndSortedParticipants.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="p-8 text-center text-gray-500">
+                    <td colSpan={7} className="p-8 text-center text-gray-500">
                       No participants found matching your criteria.
                     </td>
                   </tr>
@@ -1638,6 +1704,11 @@ export default function ParticipantsView({ currentUser = 'admin' }: Participants
                       <td className="p-4">
                         <span className="inline-flex items-center justify-center px-2.5 py-1 bg-blue-50 text-blue-700 text-xs font-medium rounded-full">
                           Batch {participant.batchNumber}
+                        </span>
+                      </td>
+                      <td className="p-4">
+                        <span className="inline-flex items-center px-2.5 py-1 bg-indigo-50 text-indigo-700 text-xs font-semibold rounded-lg border border-indigo-100 whitespace-nowrap">
+                          {normalizeProgramCategory(participant.programCategory)}
                         </span>
                       </td>
                       <td className="p-4">
@@ -2059,6 +2130,22 @@ export default function ParticipantsView({ currentUser = 'admin' }: Participants
                       </div>
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-4">
                         <div>
+                          <label className="block text-xs font-medium text-gray-700 mb-1">Program Category</label>
+                          <input
+                            type="text"
+                            list="program-category-suggestions"
+                            value={editForm.programCategory ?? DEFAULT_PROGRAM_CATEGORY}
+                            onChange={e => setEditForm({...editForm, programCategory: e.target.value})}
+                            placeholder={DEFAULT_PROGRAM_CATEGORY}
+                            className="w-full px-3 py-2 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                          />
+                          <datalist id="program-category-suggestions">
+                            {PROGRAM_CATEGORY_OPTIONS.map((option) => (
+                              <option key={option} value={option} />
+                            ))}
+                          </datalist>
+                        </div>
+                        <div>
                           <label className="block text-xs font-medium text-gray-700 mb-1">Coaching Journey</label>
                           <input type="text" value={editForm.coachingJourney || ''} onChange={e => setEditForm({...editForm, coachingJourney: e.target.value})} className="w-full px-3 py-2 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500" />
                         </div>
@@ -2273,6 +2360,10 @@ export default function ParticipantsView({ currentUser = 'admin' }: Participants
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-4">
+                      <div className="bg-indigo-50/70 p-4 rounded-xl border border-indigo-100">
+                        <p className="text-sm font-medium text-indigo-900 mb-1">Program Category</p>
+                        <p className="text-sm font-semibold text-indigo-700">{normalizeProgramCategory(selectedParticipant.programCategory)}</p>
+                      </div>
                       <div className="bg-blue-50/50 p-4 rounded-xl border border-blue-100">
                         <p className="text-sm font-medium text-blue-900 mb-1">Coaching Journey</p>
                         <p className="text-sm text-blue-800">{selectedParticipant.coachingJourney || 'Not specified'}</p>
@@ -2924,6 +3015,22 @@ export default function ParticipantsView({ currentUser = 'admin' }: Participants
                       value={bulkEditForm.batchNumber || ''}
                       onChange={e => setBulkEditForm({ ...bulkEditForm, batchNumber: e.target.value })}
                     />
+                  </div>
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-1">Program Category</label>
+                    <input
+                      type="text"
+                      list="bulk-program-category-suggestions"
+                      placeholder={`No Change (e.g. ${DEFAULT_PROGRAM_CATEGORY})`}
+                      className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                      value={bulkEditForm.programCategory || ''}
+                      onChange={e => setBulkEditForm({ ...bulkEditForm, programCategory: e.target.value })}
+                    />
+                    <datalist id="bulk-program-category-suggestions">
+                      {PROGRAM_CATEGORY_OPTIONS.map((option) => (
+                        <option key={option} value={option} />
+                      ))}
+                    </datalist>
                   </div>
                   <div>
                     <label className="block text-sm font-medium text-gray-700 mb-1">Coaching Journey</label>
