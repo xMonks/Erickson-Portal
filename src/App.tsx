@@ -675,7 +675,7 @@ export default function App() {
             {currentView === 'dashboard' ? (
               <DashboardView currentUser={currentUser} />
             ) : currentView === 'targets' ? (
-              <TargetsView />
+              <TargetsView currentUser={currentUser} />
             ) : currentView === 'si' ? (
               <SummaryIntelligenceView currentUser={currentUser} />
             ) : currentView === 'developer' ? (

@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { saveAs } from "file-saver";
 import Papa from "papaparse";
+import TeamTargetsDashboard from "./TeamTargetsDashboard";
 
 // Default Channel Targets
 const DEFAULT_CHANNEL_TARGETS = [
@@ -137,7 +138,7 @@ interface LeadStagesState {
   };
 }
 
-export default function TargetsView() {
+export default function TargetsView({ currentUser = "admin" }: { currentUser?: string }) {
   // 1. Filter State: "all" or month index 0, 1, 2, 3, 4
   const [selectedMonth, setSelectedMonth] = useState<"all" | number>("all");
 
@@ -563,6 +564,9 @@ export default function TargetsView() {
 
   return (
     <div className="space-y-8 pb-12">
+      {/* FY 2026-27 TASC Team Target Dashboard & Individual Annual Targets */}
+      <TeamTargetsDashboard currentUser={currentUser} />
+
       {/* Top Banner Header */}
       <div className="relative bg-gradient-to-r from-slate-900 via-blue-950 to-indigo-900 text-white rounded-3xl p-6 sm:p-8 lg:p-10 shadow-2xl border border-slate-800 overflow-hidden">
         <div className="absolute top-0 right-0 -mt-12 -mr-12 w-96 h-96 bg-blue-500/10 rounded-full blur-3xl pointer-events-none" />

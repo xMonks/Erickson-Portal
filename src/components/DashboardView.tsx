@@ -10,6 +10,7 @@ import { motion } from 'motion/react';
 import { normalizeClientPartner, matchesClientPartner } from '../utils/clientPartner';
 import { normalizeLeadSource } from '../utils/leadSource';
 import { DEFAULT_PROGRAM_CATEGORY, normalizeProgramCategory } from '../utils/programCategory';
+import { getBatchTargetSpec } from '../utils/tascTargets';
 
 interface Participant {
   id: string;
@@ -471,6 +472,15 @@ export default function DashboardView({ currentUser = 'admin' }: DashboardViewPr
         ? Math.round(totalVelocityDays / enrollmentCount)
         : 18; // Default fallback
 
+      const batchCats = new Set(batchParticipants.map(p => normalizeProgramCategory(p.programCategory)));
+      const effectiveProgramCategory =
+        selectedProgramCategory !== 'all'
+          ? selectedProgramCategory
+          : batchCats.size === 1
+          ? Array.from(batchCats)[0]
+          : undefined;
+      const targetSpec = getBatchTargetSpec(batchId, effectiveProgramCategory);
+
       return {
         id: batchId,
         name: batchName,
@@ -482,7 +492,8 @@ export default function DashboardView({ currentUser = 'admin' }: DashboardViewPr
         sauravCount,
         aakibCount,
         othersCount,
-        avgVelocityDays
+        avgVelocityDays,
+        targetSpec
       };
     }).sort((a, b) => {
       const aNum = parseInt(a.id) || 0;
@@ -1494,22 +1505,25 @@ export default function DashboardView({ currentUser = 'admin' }: DashboardViewPr
                       );
                     };
 
-                    // Health Color-Coded logic
+                    // Health Color-Coded logic using unified program/schedule target spec
                     const todayStr = new Date().toISOString().split('T')[0];
                     const hasNotBegun = b.startDate && b.startDate !== 'Not Configured' && b.startDate > todayStr;
+                    const capTarget = b.targetSpec.capacity;
+                    const healthyThreshold = Math.round(capTarget * 0.75);
+                    const moderateThreshold = Math.round(capTarget * 0.5);
 
                     let healthBadgeBg = "bg-rose-50 text-rose-700 border-rose-100";
                     let healthText = "Underperforming (<50%)";
                     if (hasNotBegun) {
                       healthBadgeBg = "bg-slate-50 text-slate-500 border-slate-200";
                       healthText = "Upcoming (Not Begun)";
-                    } else if (b.enrollmentCount >= 40) {
+                    } else if (b.enrollmentCount >= capTarget) {
                       healthBadgeBg = "bg-emerald-50 text-emerald-700 border-emerald-100";
                       healthText = "Target Reached (100%+)";
-                    } else if (b.enrollmentCount >= 30) {
+                    } else if (b.enrollmentCount >= healthyThreshold) {
                       healthBadgeBg = "bg-teal-50 text-teal-700 border-teal-100";
                       healthText = "Healthy (75%+)";
-                    } else if (b.enrollmentCount >= 20) {
+                    } else if (b.enrollmentCount >= moderateThreshold) {
                       healthBadgeBg = "bg-amber-50 text-amber-700 border-amber-100";
                       healthText = "Moderate (50%+)";
                     }
@@ -1561,7 +1575,7 @@ export default function DashboardView({ currentUser = 'admin' }: DashboardViewPr
                           <td className="py-4 pl-4 text-right">
                             <div className="flex items-center justify-end gap-2">
                               <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10px] font-bold border ${healthBadgeBg}`}>
-                                <span className={`w-1.5 h-1.5 rounded-full ${hasNotBegun ? 'bg-slate-400' : b.enrollmentCount >= 40 ? 'bg-emerald-500' : b.enrollmentCount >= 30 ? 'bg-teal-500' : b.enrollmentCount >= 20 ? 'bg-amber-500' : 'bg-rose-500'}`} />
+                                <span className={`w-1.5 h-1.5 rounded-full ${hasNotBegun ? 'bg-slate-400' : b.enrollmentCount >= capTarget ? 'bg-emerald-500' : b.enrollmentCount >= healthyThreshold ? 'bg-teal-500' : b.enrollmentCount >= moderateThreshold ? 'bg-amber-500' : 'bg-rose-500'}`} />
                                 {healthText}
                               </span>
                               <button 
@@ -1602,11 +1616,11 @@ export default function DashboardView({ currentUser = 'admin' }: DashboardViewPr
                                       <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[10px] font-extrabold bg-slate-100 text-slate-600 border border-slate-200">
                                         Upcoming Cohort
                                       </span>
-                                    ) : b.enrollmentCount >= 40 ? (
+                                    ) : b.enrollmentCount >= capTarget ? (
                                       <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[10px] font-extrabold bg-emerald-100 text-emerald-800 border border-emerald-200">
                                         Target Achieved
                                       </span>
-                                    ) : b.enrollmentCount >= 20 ? (
+                                    ) : b.enrollmentCount >= moderateThreshold ? (
                                       <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[10px] font-extrabold bg-blue-100 text-blue-800 border border-blue-200">
                                         Growing Margin
                                       </span>
@@ -1626,11 +1640,11 @@ export default function DashboardView({ currentUser = 'admin' }: DashboardViewPr
                                     <div>
                                       <div className="flex items-center justify-between text-[10px] font-extrabold text-slate-400 uppercase tracking-wider">
                                         <span>Capacity (Seats filled)</span>
-                                        <span className="text-slate-900">Target: 40</span>
+                                        <span className="text-slate-900">Target: {capTarget}</span>
                                       </div>
                                       <div className="flex items-baseline gap-1 mt-2">
                                         <span className="text-3xl font-black text-slate-900">{b.enrollmentCount}</span>
-                                        <span className="text-slate-400 font-bold">/ 40 enrolled</span>
+                                        <span className="text-slate-400 font-bold">/ {capTarget} enrolled</span>
                                       </div>
                                     </div>
 
@@ -1638,14 +1652,14 @@ export default function DashboardView({ currentUser = 'admin' }: DashboardViewPr
                                       <div className="w-full bg-slate-200/70 h-2 rounded-full overflow-hidden">
                                         <div 
                                           className={`h-full rounded-full transition-all duration-500 ${
-                                            hasNotBegun ? 'bg-slate-300' : b.enrollmentCount >= 40 ? 'bg-emerald-500' : b.enrollmentCount >= 30 ? 'bg-teal-500' : b.enrollmentCount >= 20 ? 'bg-amber-500' : 'bg-rose-500'
+                                            hasNotBegun ? 'bg-slate-300' : b.enrollmentCount >= capTarget ? 'bg-emerald-500' : b.enrollmentCount >= healthyThreshold ? 'bg-teal-500' : b.enrollmentCount >= moderateThreshold ? 'bg-amber-500' : 'bg-rose-500'
                                           }`}
-                                          style={{ width: `${Math.min(100, Math.round((b.enrollmentCount / 40) * 100))}%` }}
+                                          style={{ width: `${Math.min(100, Math.round((b.enrollmentCount / capTarget) * 100))}%` }}
                                         />
                                       </div>
                                       <div className="flex justify-between items-center text-[10px] font-bold text-slate-500 mt-1.5">
-                                        <span>{Math.round((b.enrollmentCount / 40) * 100)}% capacity</span>
-                                        <span>{40 - b.enrollmentCount > 0 ? `${40 - b.enrollmentCount} seats left` : 'Fully Booked'}</span>
+                                        <span>{Math.round((b.enrollmentCount / capTarget) * 100)}% capacity</span>
+                                        <span>{capTarget - b.enrollmentCount > 0 ? `${capTarget - b.enrollmentCount} seats left` : 'Fully Booked'}</span>
                                       </div>
                                     </div>
                                   </div>
@@ -1657,83 +1671,83 @@ export default function DashboardView({ currentUser = 'admin' }: DashboardViewPr
                                         Counselor Conversion Targets
                                       </span>
                                       <span className="text-[9px] text-slate-400 font-bold italic">
-                                        Individual target progress scores
+                                        Target: {b.targetSpec.perOwner} per lead owner ({b.targetSpec.programLabel})
                                       </span>
                                     </div>
 
                                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-                                      {/* Counselor Rejna (Target 12) */}
-                                      <div className="bg-white p-3 rounded-xl border border-slate-100/80 shadow-sm flex flex-col justify-between">
-                                        <div>
-                                          <p className="text-[10px] text-slate-400 font-bold uppercase">Rejna</p>
-                                          <p className="text-lg font-black text-slate-900 mt-1">{b.rejnaCount} / 12</p>
-                                        </div>
-                                        <div className="mt-2 space-y-1">
-                                          <div className="w-full bg-slate-100 h-1 rounded-full overflow-hidden">
-                                            <div 
-                                              className={`h-full rounded-full ${b.rejnaCount >= 12 ? 'bg-emerald-500' : b.rejnaCount >= 8 ? 'bg-blue-500' : 'bg-amber-500'}`}
-                                              style={{ width: `${Math.min(100, Math.round((b.rejnaCount / 12) * 100))}%` }}
-                                            />
-                                          </div>
-                                          <span className="text-[9px] text-slate-400 font-bold">
-                                            {Math.round((b.rejnaCount / 12) * 100)}% of Target
-                                          </span>
-                                        </div>
-                                      </div>
-
-                                      {/* Counselor Saurav (Target 12) */}
-                                      <div className="bg-white p-3 rounded-xl border border-slate-100/80 shadow-sm flex flex-col justify-between">
-                                        <div>
-                                          <p className="text-[10px] text-slate-400 font-bold uppercase">Saurav</p>
-                                          <p className="text-lg font-black text-slate-900 mt-1">{b.sauravCount} / 12</p>
-                                        </div>
-                                        <div className="mt-2 space-y-1">
-                                          <div className="w-full bg-slate-100 h-1 rounded-full overflow-hidden">
-                                            <div 
-                                              className={`h-full rounded-full ${b.sauravCount >= 12 ? 'bg-emerald-500' : b.sauravCount >= 8 ? 'bg-blue-500' : b.sauravCount >= 4 ? 'bg-amber-500' : 'bg-slate-400'}`}
-                                              style={{ width: `${Math.min(100, Math.round((b.sauravCount / 12) * 100))}%` }}
-                                            />
-                                          </div>
-                                          <span className="text-[9px] text-slate-400 font-bold">
-                                            {Math.round((b.sauravCount / 12) * 100)}% of Target
-                                          </span>
-                                        </div>
-                                      </div>
-
-                                      {/* Counselor Aakib (Target 12) */}
+                                      {/* Counselor Aakib */}
                                       <div className="bg-white p-3 rounded-xl border border-slate-100/80 shadow-sm flex flex-col justify-between">
                                         <div>
                                           <p className="text-[10px] text-slate-400 font-bold uppercase">Aakib</p>
-                                          <p className="text-lg font-black text-slate-900 mt-1">{b.aakibCount} / 12</p>
+                                          <p className="text-lg font-black text-slate-900 mt-1">{b.aakibCount} / {b.targetSpec.perOwner}</p>
                                         </div>
                                         <div className="mt-2 space-y-1">
                                           <div className="w-full bg-slate-100 h-1 rounded-full overflow-hidden">
                                             <div 
-                                              className={`h-full rounded-full ${b.aakibCount >= 12 ? 'bg-emerald-500' : b.aakibCount >= 8 ? 'bg-blue-500' : b.aakibCount >= 4 ? 'bg-amber-500' : 'bg-slate-400'}`}
-                                              style={{ width: `${Math.min(100, Math.round((b.aakibCount / 12) * 100))}%` }}
+                                              className={`h-full rounded-full ${b.aakibCount >= b.targetSpec.perOwner ? 'bg-emerald-500' : b.aakibCount >= Math.ceil(b.targetSpec.perOwner * 0.66) ? 'bg-blue-500' : b.aakibCount >= Math.ceil(b.targetSpec.perOwner * 0.33) ? 'bg-amber-500' : 'bg-slate-400'}`}
+                                              style={{ width: `${Math.min(100, Math.round((b.aakibCount / b.targetSpec.perOwner) * 100))}%` }}
                                             />
                                           </div>
                                           <span className="text-[9px] text-slate-400 font-bold">
-                                            {Math.round((b.aakibCount / 12) * 100)}% of Target
+                                            {Math.round((b.aakibCount / b.targetSpec.perOwner) * 100)}% of Target
                                           </span>
                                         </div>
                                       </div>
 
-                                      {/* Others (Target 4) */}
+                                      {/* Counselor Rejna */}
                                       <div className="bg-white p-3 rounded-xl border border-slate-100/80 shadow-sm flex flex-col justify-between">
                                         <div>
-                                          <p className="text-[10px] text-slate-400 font-bold uppercase" title="Gaurav + Preeti">Others (G+P)</p>
-                                          <p className="text-lg font-black text-slate-900 mt-1">{b.othersCount} / 4</p>
+                                          <p className="text-[10px] text-slate-400 font-bold uppercase">Rejna</p>
+                                          <p className="text-lg font-black text-slate-900 mt-1">{b.rejnaCount} / {b.targetSpec.perOwner}</p>
                                         </div>
                                         <div className="mt-2 space-y-1">
                                           <div className="w-full bg-slate-100 h-1 rounded-full overflow-hidden">
                                             <div 
-                                              className={`h-full rounded-full ${b.othersCount >= 4 ? 'bg-emerald-500' : b.othersCount >= 2 ? 'bg-blue-500' : 'bg-slate-400'}`}
-                                              style={{ width: `${Math.min(100, Math.round((b.othersCount / 4) * 100))}%` }}
+                                              className={`h-full rounded-full ${b.rejnaCount >= b.targetSpec.perOwner ? 'bg-emerald-500' : b.rejnaCount >= Math.ceil(b.targetSpec.perOwner * 0.66) ? 'bg-blue-500' : 'bg-amber-500'}`}
+                                              style={{ width: `${Math.min(100, Math.round((b.rejnaCount / b.targetSpec.perOwner) * 100))}%` }}
                                             />
                                           </div>
                                           <span className="text-[9px] text-slate-400 font-bold">
-                                            {Math.round((b.othersCount / 4) * 100)}% of Target
+                                            {Math.round((b.rejnaCount / b.targetSpec.perOwner) * 100)}% of Target
+                                          </span>
+                                        </div>
+                                      </div>
+
+                                      {/* Counselor Saurav */}
+                                      <div className="bg-white p-3 rounded-xl border border-slate-100/80 shadow-sm flex flex-col justify-between">
+                                        <div>
+                                          <p className="text-[10px] text-slate-400 font-bold uppercase">Saurav</p>
+                                          <p className="text-lg font-black text-slate-900 mt-1">{b.sauravCount} / {b.targetSpec.perOwner}</p>
+                                        </div>
+                                        <div className="mt-2 space-y-1">
+                                          <div className="w-full bg-slate-100 h-1 rounded-full overflow-hidden">
+                                            <div 
+                                              className={`h-full rounded-full ${b.sauravCount >= b.targetSpec.perOwner ? 'bg-emerald-500' : b.sauravCount >= Math.ceil(b.targetSpec.perOwner * 0.66) ? 'bg-blue-500' : b.sauravCount >= Math.ceil(b.targetSpec.perOwner * 0.33) ? 'bg-amber-500' : 'bg-slate-400'}`}
+                                              style={{ width: `${Math.min(100, Math.round((b.sauravCount / b.targetSpec.perOwner) * 100))}%` }}
+                                            />
+                                          </div>
+                                          <span className="text-[9px] text-slate-400 font-bold">
+                                            {Math.round((b.sauravCount / b.targetSpec.perOwner) * 100)}% of Target
+                                          </span>
+                                        </div>
+                                      </div>
+
+                                      {/* Others */}
+                                      <div className="bg-white p-3 rounded-xl border border-slate-100/80 shadow-sm flex flex-col justify-between">
+                                        <div>
+                                          <p className="text-[10px] text-slate-400 font-bold uppercase" title="Gaurav + Preeti">Others (G+P)</p>
+                                          <p className="text-lg font-black text-slate-900 mt-1">{b.othersCount}</p>
+                                        </div>
+                                        <div className="mt-2 space-y-1">
+                                          <div className="w-full bg-slate-100 h-1 rounded-full overflow-hidden">
+                                            <div 
+                                              className="h-full rounded-full bg-slate-400"
+                                              style={{ width: `${b.enrollmentCount > 0 ? Math.min(100, Math.round((b.othersCount / b.enrollmentCount) * 100)) : 0}%` }}
+                                            />
+                                          </div>
+                                          <span className="text-[9px] text-slate-400 font-bold">
+                                            {b.enrollmentCount > 0 ? Math.round((b.othersCount / b.enrollmentCount) * 100) : 0}% of cohort
                                           </span>
                                         </div>
                                       </div>
@@ -1783,7 +1797,7 @@ export default function DashboardView({ currentUser = 'admin' }: DashboardViewPr
                                         Source Type Pipeline Distribution
                                       </span>
                                       <span className="text-[9px] text-slate-400 font-bold">
-                                        Marketing Target: 15 | Non-Marketing Target: 25
+                                        Marketing Target: {b.targetSpec.marketing} | Self / Non-Marketing Target: {b.targetSpec.self}
                                       </span>
                                     </div>
 
@@ -1792,16 +1806,16 @@ export default function DashboardView({ currentUser = 'admin' }: DashboardViewPr
                                       <div className="bg-white p-3 rounded-xl border border-slate-100 shadow-sm">
                                         <div className="flex justify-between items-center mb-1 text-[10px] font-bold text-slate-500">
                                           <span>Marketing Leads</span>
-                                          <span className="font-extrabold text-slate-900">{b.marketingCount} / 15</span>
+                                          <span className="font-extrabold text-slate-900">{b.marketingCount} / {b.targetSpec.marketing}</span>
                                         </div>
                                         <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden">
                                           <div 
-                                            className={`h-full rounded-full ${b.marketingCount >= 15 ? 'bg-emerald-500' : b.marketingCount >= 10 ? 'bg-blue-500' : 'bg-amber-500'}`}
-                                            style={{ width: `${Math.min(100, Math.round((b.marketingCount / 15) * 100))}%` }}
+                                            className={`h-full rounded-full ${b.marketingCount >= b.targetSpec.marketing ? 'bg-emerald-500' : b.marketingCount >= Math.round(b.targetSpec.marketing * 0.72) ? 'bg-blue-500' : 'bg-amber-500'}`}
+                                            style={{ width: `${Math.min(100, Math.round((b.marketingCount / b.targetSpec.marketing) * 100))}%` }}
                                           />
                                         </div>
                                         <p className="text-[9px] text-slate-400 font-extrabold text-right mt-1.5">
-                                          {Math.round((b.marketingCount / 15) * 100)}% of target
+                                          {Math.round((b.marketingCount / b.targetSpec.marketing) * 100)}% of target
                                         </p>
                                       </div>
 
@@ -1809,16 +1823,16 @@ export default function DashboardView({ currentUser = 'admin' }: DashboardViewPr
                                       <div className="bg-white p-3 rounded-xl border border-slate-100 shadow-sm">
                                         <div className="flex justify-between items-center mb-1 text-[10px] font-bold text-slate-500">
                                           <span>Non-Marketing (Referral & Direct)</span>
-                                          <span className="font-extrabold text-slate-900">{b.otherCount} / 25</span>
+                                          <span className="font-extrabold text-slate-900">{b.otherCount} / {b.targetSpec.self}</span>
                                         </div>
                                         <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden">
                                           <div 
-                                            className={`h-full rounded-full ${b.otherCount >= 25 ? 'bg-emerald-500' : b.otherCount >= 18 ? 'bg-blue-500' : 'bg-amber-500'}`}
-                                            style={{ width: `${Math.min(100, Math.round((b.otherCount / 25) * 100))}%` }}
+                                            className={`h-full rounded-full ${b.otherCount >= b.targetSpec.self ? 'bg-emerald-500' : b.otherCount >= Math.round(b.targetSpec.self * 0.72) ? 'bg-blue-500' : 'bg-amber-500'}`}
+                                            style={{ width: `${Math.min(100, Math.round((b.otherCount / b.targetSpec.self) * 100))}%` }}
                                           />
                                         </div>
                                         <p className="text-[9px] text-slate-400 font-extrabold text-right mt-1.5">
-                                          {Math.round((b.otherCount / 25) * 100)}% of target
+                                          {Math.round((b.otherCount / b.targetSpec.self) * 100)}% of target
                                         </p>
                                       </div>
                                     </div>

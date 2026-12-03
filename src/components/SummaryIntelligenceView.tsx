@@ -7,6 +7,8 @@ import { saveAs } from 'file-saver';
 import { normalizeClientPartner, matchesClientPartner } from '../utils/clientPartner';
 import { normalizeLeadSource } from '../utils/leadSource';
 import { DEFAULT_PROGRAM_CATEGORY, normalizeProgramCategory } from '../utils/programCategory';
+import { getBatchTargetSpec, isWeekendBatch as isWeekendBatchHelper, isAdvancedProgram } from '../utils/tascTargets';
+import TeamTargetsDashboard from './TeamTargetsDashboard';
 
 interface Participant {
   id: string;
@@ -55,12 +57,16 @@ const DEFAULT_BATCH_RECORDS = [
   },
 ];
 
-const WEEKEND_BATCH_IDS = new Set(['67']);
-const isWeekendBatch = (batchId: string) => WEEKEND_BATCH_IDS.has(String(batchId).trim());
-const getBatchCapacityTarget = (batchId: string) => (isWeekendBatch(batchId) ? 18 : 36);
-const getOwnerBatchTarget = (batchId: string) => (isWeekendBatch(batchId) ? 6 : 12);
-const getBatchPipelineTargets = (batchId: string) =>
-  isWeekendBatch(batchId) ? { marketing: 11, self: 7 } : { marketing: 22, self: 14 };
+const isWeekendBatch = (batchId: string, programCategory?: string | null) =>
+  isWeekendBatchHelper(batchId, programCategory);
+const getBatchCapacityTarget = (batchId: string, programCategory?: string | null) =>
+  getBatchTargetSpec(batchId, programCategory).capacity;
+const getOwnerBatchTarget = (batchId: string, programCategory?: string | null) =>
+  getBatchTargetSpec(batchId, programCategory).perOwner;
+const getBatchPipelineTargets = (batchId: string, programCategory?: string | null) => {
+  const spec = getBatchTargetSpec(batchId, programCategory);
+  return { marketing: spec.marketing, self: spec.self };
+};
 
 const QUARTER_OPTIONS = [
   { id: 'q1', label: 'Q1 (Apr-Jun)', shortLabel: 'Q1' },
@@ -446,16 +452,29 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
           enrollmentCount > 0 ? Math.round((marketingCount / enrollmentCount) * 100) : 0;
         const otherSharePct = enrollmentCount > 0 ? 100 - marketingSharePct : 0;
 
-        const weekend = isWeekendBatch(batchId);
-        const capacityTarget = getBatchCapacityTarget(batchId);
-        const ownerTarget = getOwnerBatchTarget(batchId);
-        const pipelineTargets = getBatchPipelineTargets(batchId);
+        const batchCats = new Set(
+          batchParticipants.map((p) => normalizeProgramCategory(p.programCategory))
+        );
+        const effectiveProgramCategory =
+          selectedProgramCategory !== 'all'
+            ? selectedProgramCategory
+            : batchCats.size === 1
+            ? Array.from(batchCats)[0]
+            : undefined;
+
+        const targetSpec = getBatchTargetSpec(batchId, effectiveProgramCategory);
+        const weekend = targetSpec.isWeekend;
+        const capacityTarget = targetSpec.capacity;
+        const ownerTarget = targetSpec.perOwner;
+        const pipelineTargets = { marketing: targetSpec.marketing, self: targetSpec.self };
 
         return {
           id: batchId,
           name: batchName,
           startDate,
           isWeekend: weekend,
+          isAdvanced: targetSpec.isAdvanced,
+          programLabel: targetSpec.programLabel,
           capacityTarget,
           ownerTarget,
           pipelineTargets,
@@ -622,7 +641,11 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
     const CORE_OWNERS = ['Rejna', 'Saurav', 'Aakib'] as const;
     const batchIdSet = new Set(yearlyReportBatches.map((b) => b.id));
     const batchCount = yearlyReportBatches.length;
-    const perOwnerAnnualTarget = yearlyReportBatches.reduce((sum, b) => sum + getOwnerBatchTarget(b.id), 0);
+    const activeProgramScope = selectedProgramCategory !== 'all' ? selectedProgramCategory : undefined;
+    const perOwnerAnnualTarget = yearlyReportBatches.reduce(
+      (sum, b) => sum + getOwnerBatchTarget(b.id, activeProgramScope),
+      0
+    );
 
     interface OwnerAccumulator {
       owner: string;
@@ -744,7 +767,10 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
       });
 
     const coreRows = rows.filter((r) => r.isCore);
-    const totalCoreTarget = yearlyReportBatches.reduce((sum, b) => sum + getBatchCapacityTarget(b.id), 0);
+    const totalCoreTarget = yearlyReportBatches.reduce(
+      (sum, b) => sum + getBatchCapacityTarget(b.id, activeProgramScope),
+      0
+    );
 
     return {
       rows,
@@ -1124,12 +1150,14 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
                           <span>Batch {b.id}</span>
                           <span
                             className={`text-[9px] font-sans font-extrabold uppercase tracking-wider px-1.5 py-0.5 rounded-md border ${
-                              b.isWeekend
+                              b.isAdvanced
+                                ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
+                                : b.isWeekend
                                 ? 'bg-violet-50 text-violet-700 border-violet-200'
                                 : 'bg-slate-50 text-slate-500 border-slate-200'
                             }`}
                           >
-                            {b.isWeekend ? 'Weekend' : 'Weekday'}
+                            {b.isAdvanced ? 'TASC Advanced' : b.isWeekend ? 'Weekend' : 'Weekday'}
                           </span>
                         </td>
                         <td className="py-4 px-4 text-slate-500 font-medium">{b.startDate}</td>
@@ -1208,12 +1236,18 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
                                     <span>Diagnostic Health Report: Batch {b.id}</span>
                                     <span
                                       className={`text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-md border ${
-                                        b.isWeekend
+                                        b.isAdvanced
+                                          ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
+                                          : b.isWeekend
                                           ? 'bg-violet-50 text-violet-700 border-violet-200'
                                           : 'bg-slate-100 text-slate-600 border-slate-200'
                                       }`}
                                     >
-                                      {b.isWeekend ? 'Weekend (18 Target)' : 'Weekday (36 Target)'}
+                                      {b.isAdvanced
+                                        ? 'TASC Advanced (21 Target)'
+                                        : b.isWeekend
+                                        ? 'Weekend (18 Target)'
+                                        : 'Weekday (36 Target)'}
                                     </span>
                                   </h4>
                                   <p className="text-[10px] text-slate-500 font-medium mt-0.5">
@@ -1938,7 +1972,12 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
 
                         {yearlyReportBatches.map((batch) => {
                           const count = row.batchCounts[batch.id] || 0;
-                          const batchTarget = row.isCore ? getOwnerBatchTarget(batch.id) : null;
+                          const batchTarget = row.isCore
+                            ? getOwnerBatchTarget(
+                                batch.id,
+                                selectedProgramCategory !== 'all' ? selectedProgramCategory : undefined
+                              )
+                            : null;
                           const batchPct = batchTarget ? Math.round((count / batchTarget) * 100) : null;
 
                           if (!row.isCore || batchTarget === null) {
@@ -2059,11 +2098,15 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
                                   </h4>
                                   {row.isCore && (
                                     <span className="text-[10px] font-bold text-slate-500 bg-slate-100 px-2 py-0.5 rounded-md">
-                                      {selectedSchedule === 'weekend'
+                                      {isAdvancedProgram(
+                                        selectedProgramCategory !== 'all' ? selectedProgramCategory : undefined
+                                      )
+                                        ? 'TASC Advanced Target: 7 / batch'
+                                        : selectedSchedule === 'weekend'
                                         ? 'Weekend Target: 6 / batch'
                                         : selectedSchedule === 'weekday'
                                         ? 'Weekday Target: 12 / batch'
-                                        : 'Target: 12 (Wkdy) / 6 (Wknd)'}
+                                        : 'Target: 12 (Wkdy) / 6 (Wknd) / 7 (Adv)'}
                                     </span>
                                   )}
                                 </div>
@@ -2072,7 +2115,12 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
                                   {yearlyReportBatches.map((batch) => {
                                     const done = row.batchCounts[batch.id] || 0;
                                     const weekend = isWeekendBatch(batch.id);
-                                    const target = row.isCore ? getOwnerBatchTarget(batch.id) : null;
+                                    const target = row.isCore
+                                      ? getOwnerBatchTarget(
+                                          batch.id,
+                                          selectedProgramCategory !== 'all' ? selectedProgramCategory : undefined
+                                        )
+                                      : null;
                                     const pct = target ? Math.round((done / target) * 100) : null;
                                     const diff = target !== null ? done - target : null;
                                     const fillPct = target
@@ -2242,7 +2290,10 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
                   </td>
                   {yearlyReportBatches.map((batch) => {
                     const batchTotal = leadOwnerYearlyReport.columnBatchTotals[batch.id] || 0;
-                    const batchTarget = getBatchCapacityTarget(batch.id);
+                    const batchTarget = getBatchCapacityTarget(
+                      batch.id,
+                      selectedProgramCategory !== 'all' ? selectedProgramCategory : undefined
+                    );
                     const batchPct = Math.round((batchTotal / batchTarget) * 100);
                     return (
                       <td key={batch.id} className="py-3.5 px-2 text-center font-mono">
@@ -2289,6 +2340,9 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
           </table>
         </div>
       </motion.div>
+
+      {/* Section 3: FY 2026-27 TASC Team Target Dashboard & Individual Annual Targets */}
+      <TeamTargetsDashboard currentUser={currentUser} compactHeader />
     </div>
   );
 }
