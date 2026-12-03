@@ -1,7 +1,7 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { collection, onSnapshot, query, doc } from 'firebase/firestore';
 import { db } from '../firebase';
-import { Calendar, ChevronDown, ChevronUp, Activity, Loader2, Users, Download, TrendingUp, Target } from 'lucide-react';
+import { Calendar, ChevronDown, ChevronUp, Activity, Loader2, Users, Download, TrendingUp, Target, Check } from 'lucide-react';
 import { motion } from 'motion/react';
 import { saveAs } from 'file-saver';
 import { normalizeClientPartner, matchesClientPartner } from '../utils/clientPartner';
@@ -60,18 +60,68 @@ const getOwnerBatchTarget = (batchId: string) => (isWeekendBatch(batchId) ? 6 : 
 const getBatchPipelineTargets = (batchId: string) =>
   isWeekendBatch(batchId) ? { marketing: 11, self: 7 } : { marketing: 22, self: 14 };
 
+const QUARTER_OPTIONS = [
+  { id: 'q1', label: 'Q1 (Jan-Mar)', shortLabel: 'Q1' },
+  { id: 'q2', label: 'Q2 (Apr-Jun)', shortLabel: 'Q2' },
+  { id: 'q3', label: 'Q3 (Jul-Sep)', shortLabel: 'Q3' },
+  { id: 'q4', label: 'Q4 (Oct-Dec)', shortLabel: 'Q4' },
+] as const;
+
 export default function SummaryIntelligenceView({ currentUser = 'admin' }: SummaryIntelligenceViewProps) {
   const [participants, setParticipants] = useState<Participant[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedBatch, setSelectedBatch] = useState<string>('all');
   const [selectedYear, setSelectedYear] = useState<string>('all');
-  const [selectedQuarter, setSelectedQuarter] = useState<string>('all');
+  const [selectedQuarters, setSelectedQuarters] = useState<string[]>([]);
+  const [isQuarterDropdownOpen, setIsQuarterDropdownOpen] = useState(false);
+  const quarterDropdownRef = useRef<HTMLDivElement>(null);
   const [selectedSchedule, setSelectedSchedule] = useState<'all' | 'weekday' | 'weekend'>('all');
   const [showAllBatches, setShowAllBatches] = useState(false);
   const [expandedBatchIds, setExpandedBatchIds] = useState<string[]>(['68']);
   const [reportYear, setReportYear] = useState<string>('2026');
   const [expandedOwnerNames, setExpandedOwnerNames] = useState<string[]>([]);
   const [roiBatches, setRoiBatches] = useState<any[]>(DEFAULT_BATCH_RECORDS);
+
+  useEffect(() => {
+    if (!isQuarterDropdownOpen) return;
+    const handleClickOutside = (event: MouseEvent) => {
+      if (quarterDropdownRef.current && !quarterDropdownRef.current.contains(event.target as Node)) {
+        setIsQuarterDropdownOpen(false);
+      }
+    };
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setIsQuarterDropdownOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    window.addEventListener('keydown', handleEscape);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      window.removeEventListener('keydown', handleEscape);
+    };
+  }, [isQuarterDropdownOpen]);
+
+  const toggleQuarterSelection = (quarterId: string) => {
+    setSelectedQuarters((prev) => {
+      const next = prev.includes(quarterId)
+        ? prev.filter((id) => id !== quarterId)
+        : [...prev, quarterId];
+      return QUARTER_OPTIONS.map((q) => q.id).filter((id) => next.includes(id));
+    });
+  };
+
+  const quarterFilterLabel = useMemo(() => {
+    if (selectedQuarters.length === 0 || selectedQuarters.length === QUARTER_OPTIONS.length) {
+      return 'All Quarters';
+    }
+    if (selectedQuarters.length === 1) {
+      return QUARTER_OPTIONS.find((q) => q.id === selectedQuarters[0])?.label || 'All Quarters';
+    }
+    return QUARTER_OPTIONS.filter((q) => selectedQuarters.includes(q.id))
+      .map((q) => q.shortLabel)
+      .join(', ');
+  }, [selectedQuarters]);
 
   const isAdmin = currentUser === 'admin' || currentUser === 'marketing@xmonks.com';
   const isGlobalUser = isAdmin || currentUser === 'Sheena' || currentUser === 'Vikram';
@@ -171,7 +221,7 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
         if (year !== selectedYear) return false;
       }
 
-      if (selectedQuarter !== 'all') {
+      if (selectedQuarters.length > 0) {
         if (!startDate) return false;
         const monthStr = startDate.split('-')[1];
         const month = parseInt(monthStr);
@@ -183,7 +233,7 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
         else if (month >= 7 && month <= 9) q = 'q3';
         else if (month >= 10 && month <= 12) q = 'q4';
 
-        if (q !== selectedQuarter) return false;
+        if (!selectedQuarters.includes(q)) return false;
       }
 
       if (selectedSchedule === 'weekend' && !isWeekendBatch(batchId)) return false;
@@ -191,7 +241,7 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
 
       return true;
     });
-  }, [availableBatches, roiBatches, selectedYear, selectedQuarter, selectedSchedule]);
+  }, [availableBatches, roiBatches, selectedYear, selectedQuarters, selectedSchedule]);
 
   // Reset selectedBatch to 'all' if the selected batch is no longer in the filtered list
   useEffect(() => {
@@ -400,7 +450,7 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
         const [yr, monthStr] = b.startDate.split('-');
         if (yr !== activeReportYear) return false;
 
-        if (selectedQuarter !== 'all') {
+        if (selectedQuarters.length > 0) {
           const month = parseInt(monthStr);
           if (isNaN(month)) return false;
           let q = '';
@@ -408,7 +458,7 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
           else if (month >= 4 && month <= 6) q = 'q2';
           else if (month >= 7 && month <= 9) q = 'q3';
           else if (month >= 10 && month <= 12) q = 'q4';
-          if (q !== selectedQuarter) return false;
+          if (!selectedQuarters.includes(q)) return false;
         }
 
         if (selectedSchedule === 'weekend' && !isWeekendBatch(b.id)) return false;
@@ -419,7 +469,7 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
         return true;
       })
       .sort((a, b) => (parseInt(a.id) || 0) - (parseInt(b.id) || 0));
-  }, [roiBatches, activeReportYear, selectedQuarter, selectedSchedule, selectedBatch]);
+  }, [roiBatches, activeReportYear, selectedQuarters, selectedSchedule, selectedBatch]);
 
   // Lead Owner-wise yearly report data
   const leadOwnerYearlyReport = useMemo(() => {
@@ -668,20 +718,103 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
             </select>
           </div>
 
-          {/* Quarter Select */}
-          <div className="flex items-center gap-2 bg-slate-50 border border-slate-100 px-3 py-1.5 rounded-2xl">
-            <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Quarter</span>
-            <select
-              value={selectedQuarter}
-              onChange={(e) => setSelectedQuarter(e.target.value)}
-              className="bg-transparent text-xs font-bold text-slate-700 focus:outline-none cursor-pointer pr-1"
+          {/* Quarter Multi-Select */}
+          <div ref={quarterDropdownRef} className="relative">
+            <button
+              type="button"
+              onClick={() => setIsQuarterDropdownOpen((prev) => !prev)}
+              aria-haspopup="listbox"
+              aria-expanded={isQuarterDropdownOpen}
+              className={`flex items-center gap-2 border px-3 py-1.5 rounded-2xl transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+                selectedQuarters.length > 0 && selectedQuarters.length < QUARTER_OPTIONS.length
+                  ? 'bg-blue-50/70 border-blue-200'
+                  : 'bg-slate-50 border-slate-100 hover:border-slate-200'
+              }`}
             >
-              <option value="all">All Quarters</option>
-              <option value="q1">Q1 (Jan-Mar)</option>
-              <option value="q2">Q2 (Apr-Jun)</option>
-              <option value="q3">Q3 (Jul-Sep)</option>
-              <option value="q4">Q4 (Oct-Dec)</option>
-            </select>
+              <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Quarter</span>
+              <span className="text-xs font-bold text-slate-700 whitespace-nowrap">{quarterFilterLabel}</span>
+              <ChevronDown
+                className={`w-3.5 h-3.5 text-slate-500 transition-transform duration-150 ${
+                  isQuarterDropdownOpen ? 'rotate-180' : ''
+                }`}
+              />
+            </button>
+
+            {isQuarterDropdownOpen && (
+              <div
+                role="listbox"
+                aria-multiselectable="true"
+                aria-label="Filter by quarters"
+                className="absolute left-0 top-full mt-2 w-56 bg-white rounded-2xl border border-slate-200 shadow-xl py-1.5 z-50"
+              >
+                <div className="px-3 py-1.5 flex items-center justify-between border-b border-slate-100 mb-1">
+                  <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+                    Select Quarters
+                  </span>
+                  {selectedQuarters.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setSelectedQuarters([])}
+                      className="text-[10px] font-bold text-blue-600 hover:text-blue-700 cursor-pointer"
+                    >
+                      Clear
+                    </button>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  role="option"
+                  aria-selected={selectedQuarters.length === 0}
+                  onClick={() => setSelectedQuarters([])}
+                  className={`w-full px-3 py-2 flex items-center gap-2.5 text-xs font-bold transition-colors cursor-pointer ${
+                    selectedQuarters.length === 0
+                      ? 'bg-blue-50/80 text-blue-700'
+                      : 'text-slate-700 hover:bg-slate-50'
+                  }`}
+                >
+                  <span
+                    className={`w-4 h-4 rounded-md border flex items-center justify-center shrink-0 transition-colors ${
+                      selectedQuarters.length === 0
+                        ? 'bg-blue-600 border-blue-600 text-white'
+                        : 'border-slate-300 bg-white'
+                    }`}
+                  >
+                    {selectedQuarters.length === 0 && <Check className="w-3 h-3" />}
+                  </span>
+                  <span>All Quarters</span>
+                </button>
+
+                <div className="my-1 border-t border-slate-100" />
+
+                {QUARTER_OPTIONS.map((q) => {
+                  const isChecked = selectedQuarters.includes(q.id);
+                  return (
+                    <button
+                      key={q.id}
+                      type="button"
+                      role="option"
+                      aria-selected={isChecked}
+                      onClick={() => toggleQuarterSelection(q.id)}
+                      className={`w-full px-3 py-2 flex items-center gap-2.5 text-xs font-bold transition-colors cursor-pointer ${
+                        isChecked ? 'bg-blue-50/60 text-blue-700' : 'text-slate-700 hover:bg-slate-50'
+                      }`}
+                    >
+                      <span
+                        className={`w-4 h-4 rounded-md border flex items-center justify-center shrink-0 transition-colors ${
+                          isChecked
+                            ? 'bg-blue-600 border-blue-600 text-white'
+                            : 'border-slate-300 bg-white'
+                        }`}
+                      >
+                        {isChecked && <Check className="w-3 h-3" />}
+                      </span>
+                      <span>{q.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
           {/* Schedule Type Select (Weekday vs Weekend) */}
@@ -1352,7 +1485,11 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
                     {leadOwnerYearlyReport.batchCount}{' '}
                     {leadOwnerYearlyReport.batchCount === 1 ? 'cohort' : 'cohorts'}
                   </span>
-                  {selectedQuarter !== 'all' ? ` · ${selectedQuarter.toUpperCase()}` : ''}
+                  {selectedQuarters.length > 0 && selectedQuarters.length < QUARTER_OPTIONS.length
+                    ? ` · ${QUARTER_OPTIONS.filter((q) => selectedQuarters.includes(q.id))
+                        .map((q) => q.shortLabel)
+                        .join(', ')}`
+                    : ''}
                   {selectedSchedule !== 'all'
                     ? ` · ${selectedSchedule === 'weekend' ? 'Weekend' : 'Weekday'}`
                     : ''}
