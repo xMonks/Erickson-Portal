@@ -10,7 +10,6 @@ import {
   Users,
   Download,
   TrendingUp,
-  Target,
   Check,
   RotateCcw,
 } from 'lucide-react';
@@ -833,6 +832,9 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
       selectedQuarters.length === 0 &&
       selectedBatch === 'all';
 
+    const essBatches = yearlyReportBatches.filter((b) => !b.isAdvanced);
+    const advBatches = yearlyReportBatches.filter((b) => b.isAdvanced);
+
     let perOwnerAnnualTarget = yearlyReportBatches.reduce(
       (sum, b) => sum + getOwnerBatchTarget(b.id, b.programCategory),
       0
@@ -842,36 +844,100 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
       0
     );
 
+    let essTarget = essBatches.reduce(
+      (sum, b) => sum + getBatchCapacityTarget(b.id, b.programCategory),
+      0
+    );
+    let essWeekdayTarget = essBatches
+      .filter((b) => !b.isWeekend)
+      .reduce((sum, b) => sum + getBatchCapacityTarget(b.id, b.programCategory), 0);
+    let essWeekendTarget = essBatches
+      .filter((b) => b.isWeekend)
+      .reduce((sum, b) => sum + getBatchCapacityTarget(b.id, b.programCategory), 0);
+    let essOwnerTarget = essBatches.reduce(
+      (sum, b) => sum + getOwnerBatchTarget(b.id, b.programCategory),
+      0
+    );
+
+    let advTarget = advBatches.reduce(
+      (sum, b) => sum + getBatchCapacityTarget(b.id, b.programCategory),
+      0
+    );
+    let advOwnerTarget = advBatches.reduce(
+      (sum, b) => sum + getOwnerBatchTarget(b.id, b.programCategory),
+      0
+    );
+
     if (isFullFy2627Scope) {
       if (selectedProgramCategory === 'all') {
         if (selectedSchedule === 'all') {
           totalCoreTarget = FY26_27_SUBTOTAL_SEATS; // 294 (216 Essentials + 42 Advanced + 36 Weekend)
           perOwnerAnnualTarget = 98; // 72 + 14 + 12
+          essTarget = 252;
+          essWeekdayTarget = 216;
+          essWeekendTarget = 36;
+          essOwnerTarget = 84;
+          advTarget = 42;
+          advOwnerTarget = 14;
         } else if (selectedSchedule === 'weekday') {
           totalCoreTarget = 258; // 216 Essentials + 42 Advanced
           perOwnerAnnualTarget = 86; // 72 + 14
+          essTarget = 216;
+          essWeekdayTarget = 216;
+          essWeekendTarget = 0;
+          essOwnerTarget = 72;
+          advTarget = 42;
+          advOwnerTarget = 14;
         } else if (selectedSchedule === 'weekend') {
           totalCoreTarget = 36;
           perOwnerAnnualTarget = 12;
+          essTarget = 36;
+          essWeekdayTarget = 0;
+          essWeekendTarget = 36;
+          essOwnerTarget = 12;
+          advTarget = 0;
+          advOwnerTarget = 0;
         }
       } else if (selectedProgramCategory === DEFAULT_PROGRAM_CATEGORY) {
+        advTarget = 0;
+        advOwnerTarget = 0;
         if (selectedSchedule === 'all') {
           totalCoreTarget = 252; // 216 Weekday + 36 Weekend
           perOwnerAnnualTarget = 84; // 72 + 12
+          essTarget = 252;
+          essWeekdayTarget = 216;
+          essWeekendTarget = 36;
+          essOwnerTarget = 84;
         } else if (selectedSchedule === 'weekday') {
           totalCoreTarget = 216;
           perOwnerAnnualTarget = 72;
+          essTarget = 216;
+          essWeekdayTarget = 216;
+          essWeekendTarget = 0;
+          essOwnerTarget = 72;
         } else if (selectedSchedule === 'weekend') {
           totalCoreTarget = 36;
           perOwnerAnnualTarget = 12;
+          essTarget = 36;
+          essWeekdayTarget = 0;
+          essWeekendTarget = 36;
+          essOwnerTarget = 12;
         }
       } else if (isAdvancedProgram(selectedProgramCategory)) {
+        essTarget = 0;
+        essWeekdayTarget = 0;
+        essWeekendTarget = 0;
+        essOwnerTarget = 0;
         if (selectedSchedule === 'weekend') {
           totalCoreTarget = 0;
           perOwnerAnnualTarget = 0;
+          advTarget = 0;
+          advOwnerTarget = 0;
         } else {
           totalCoreTarget = 42;
           perOwnerAnnualTarget = 14;
+          advTarget = 42;
+          advOwnerTarget = 14;
         }
       }
     }
@@ -880,6 +946,8 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
       owner: string;
       isCore: boolean;
       total: number;
+      essTotal: number;
+      advTotal: number;
       marketingCount: number;
       nonMarketingCount: number;
       batchCounts: Record<string, number>;
@@ -899,6 +967,8 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
           owner,
           isCore,
           total: 0,
+          essTotal: 0,
+          advTotal: 0,
           marketingCount: 0,
           nonMarketingCount: 0,
           batchCounts,
@@ -924,6 +994,16 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
     let totalMarketing = 0;
     let totalNonMarketing = 0;
 
+    let essEnrolled = 0;
+    let essWeekdayEnrolled = 0;
+    let essWeekendEnrolled = 0;
+    let essMarketing = 0;
+    let essNonMarketing = 0;
+
+    let advEnrolled = 0;
+    let advMarketing = 0;
+    let advNonMarketing = 0;
+
     participants.forEach((p) => {
       if (
         selectedProgramCategory !== 'all' &&
@@ -932,9 +1012,8 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
         return;
       }
 
-      const cohortKey = isAdvancedProgram(p.programCategory)
-        ? `adv-${p.batchNumber}`
-        : p.batchNumber;
+      const isAdv = isAdvancedProgram(p.programCategory);
+      const cohortKey = isAdv ? `adv-${p.batchNumber}` : p.batchNumber;
 
       if (!cohortKeySet.has(cohortKey)) return;
 
@@ -950,6 +1029,22 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
         normalizedSource.toLowerCase() !== 'referrals';
 
       entry.total += 1;
+      if (isAdv) {
+        entry.advTotal += 1;
+        advEnrolled += 1;
+        if (isMarketing) advMarketing += 1;
+        else advNonMarketing += 1;
+      } else {
+        entry.essTotal += 1;
+        essEnrolled += 1;
+        if (isWeekendBatch(p.batchNumber, p.programCategory)) {
+          essWeekendEnrolled += 1;
+        } else {
+          essWeekdayEnrolled += 1;
+        }
+        if (isMarketing) essMarketing += 1;
+        else essNonMarketing += 1;
+      }
       entry.batchCounts[cohortKey] = (entry.batchCounts[cohortKey] || 0) + 1;
 
       if (isMarketing) {
@@ -983,6 +1078,8 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
           ...entry,
           target,
           targetPct,
+          essTarget: entry.isCore ? essOwnerTarget : null,
+          advTarget: entry.isCore ? advOwnerTarget : null,
           sharePct,
           avgPerBatch,
           sources,
@@ -1002,6 +1099,23 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
 
     const coreRows = rows.filter((r) => r.isCore);
 
+    const monthShortNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const advCohortSummaries = advBatches.map((b) => {
+      const mIdx = parseInt(b.startDate?.split('-')[1] || '0', 10) - 1;
+      const monthTag = mIdx >= 0 && mIdx < 12 ? monthShortNames[mIdx] : '';
+      const enrolled = columnBatchTotals[b.key] || 0;
+      const target = getBatchCapacityTarget(b.id, b.programCategory);
+      return {
+        key: b.key,
+        shortLabel: monthTag ? `B${b.id} (${monthTag})` : `B${b.id}`,
+        enrolled,
+        target,
+      };
+    });
+
+    const essPct = essTarget > 0 ? Math.round((essEnrolled / essTarget) * 100) : 0;
+    const advPct = advTarget > 0 ? Math.round((advEnrolled / advTarget) * 100) : 0;
+
     return {
       rows,
       coreRows,
@@ -1013,6 +1127,29 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
       batchCount,
       isFullFy2627Unfiltered:
         isFullFy2627Scope && selectedProgramCategory === 'all' && selectedSchedule === 'all',
+      essentialsCard: {
+        active: selectedProgramCategory === 'all' || selectedProgramCategory === DEFAULT_PROGRAM_CATEGORY,
+        enrolled: essEnrolled,
+        target: essTarget,
+        pct: essPct,
+        cohortCount: essBatches.length,
+        weekdayEnrolled: essWeekdayEnrolled,
+        weekdayTarget: essWeekdayTarget,
+        weekendEnrolled: essWeekendEnrolled,
+        weekendTarget: essWeekendTarget,
+        marketing: essMarketing,
+        nonMarketing: essNonMarketing,
+      },
+      advancedCard: {
+        active: selectedProgramCategory === 'all' || isAdvancedProgram(selectedProgramCategory),
+        enrolled: advEnrolled,
+        target: advTarget,
+        pct: advPct,
+        cohortCount: advBatches.length,
+        marketing: advMarketing,
+        nonMarketing: advNonMarketing,
+        cohorts: advCohortSummaries,
+      },
     };
   }, [
     yearlyReportBatches,
@@ -1042,6 +1179,8 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
       'Team',
       'Marketing Leads',
       'Non-Marketing Leads',
+      'TASC Essentials',
+      'TASC Advanced',
       ...yearlyReportBatches.map(
         (b) =>
           `${b.displayName} (${
@@ -1064,6 +1203,8 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
           row.isCore ? 'Core Team' : 'Support / Other',
           row.marketingCount,
           row.nonMarketingCount,
+          row.essTotal,
+          row.advTotal,
           ...yearlyReportBatches.map((b) => row.batchCounts[b.key] || 0),
           row.total,
           row.target ?? '-',
@@ -1082,6 +1223,8 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
         'All Owners',
         leadOwnerYearlyReport.totalMarketing,
         leadOwnerYearlyReport.totalNonMarketing,
+        leadOwnerYearlyReport.essentialsCard.enrolled,
+        leadOwnerYearlyReport.advancedCard.enrolled,
         ...yearlyReportBatches.map((b) => leadOwnerYearlyReport.columnBatchTotals[b.key] || 0),
         leadOwnerYearlyReport.yearlyTotal,
         leadOwnerYearlyReport.totalCoreTarget,
@@ -2909,111 +3052,180 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
           </div>
         </div>
 
-        {/* Core Team & Yearly Overview KPI Strip */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-          {/* Yearly Overview Card */}
-          <div className="bg-slate-50/70 p-4 rounded-2xl border border-slate-100 flex flex-col justify-between">
-            <div className="flex items-center justify-between text-[10px] font-extrabold text-slate-400 uppercase tracking-wider">
-              <span>{activeReportPeriod.label} Total Enrolled</span>
-              <span className="inline-flex items-center gap-1 text-blue-600">
-                <Target className="w-3 h-3" />
-                Target: {leadOwnerYearlyReport.totalCoreTarget}
-              </span>
-            </div>
-            <div className="flex items-baseline gap-1.5 mt-2">
-              <span className="text-3xl font-black text-slate-900">{leadOwnerYearlyReport.yearlyTotal}</span>
-              <span className="text-xs font-bold text-slate-400">
-                / {leadOwnerYearlyReport.totalCoreTarget} seats
-              </span>
-            </div>
-            {leadOwnerYearlyReport.isFullFy2627Unfiltered && (
-              <div className="text-[10px] font-semibold text-slate-500 mt-0.5">
-                294 program seats · {FY26_27_TOTAL_SEATS} incl. 20 Add-ons
+        {/* Program Scorecards Strip: TASC Essentials & TASC Advanced Only */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {/* Scorecard 1: TASC Essentials */}
+          <div
+            className={`p-5 rounded-2xl border border-slate-200/80 bg-slate-50/40 flex flex-col justify-between gap-3.5 transition-opacity ${
+              leadOwnerYearlyReport.essentialsCard.active ? 'opacity-100' : 'opacity-45'
+            }`}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <div className="flex items-baseline gap-2">
+                  <h4 className="text-sm font-extrabold text-slate-950">TASC Essentials</h4>
+                  <span className="text-xs font-medium text-slate-500">Part I–II</span>
+                </div>
+                <p className="text-xs text-slate-500 mt-0.5 font-mono tabular-nums">
+                  {leadOwnerYearlyReport.essentialsCard.cohortCount}{' '}
+                  {leadOwnerYearlyReport.essentialsCard.cohortCount === 1 ? 'cohort' : 'cohorts'} ·{' '}
+                  {activeReportPeriod.label}
+                </p>
               </div>
-            )}
-            <div className="mt-3 space-y-1.5">
+              <span
+                className={`text-sm font-extrabold font-mono tabular-nums ${
+                  leadOwnerYearlyReport.essentialsCard.pct >= 100
+                    ? 'text-emerald-600'
+                    : leadOwnerYearlyReport.essentialsCard.pct >= 75
+                    ? 'text-blue-600'
+                    : 'text-amber-600'
+                }`}
+              >
+                {leadOwnerYearlyReport.essentialsCard.pct}%
+              </span>
+            </div>
+
+            <div className="flex items-baseline gap-1.5 font-mono tabular-nums">
+              <span className="text-3xl font-black text-slate-950">
+                {leadOwnerYearlyReport.essentialsCard.enrolled}
+              </span>
+              <span className="text-xs font-bold text-slate-400">
+                / {leadOwnerYearlyReport.essentialsCard.target} seats
+              </span>
+            </div>
+
+            <div className="space-y-2">
               <div className="w-full bg-slate-200/70 h-1.5 rounded-full overflow-hidden">
                 <div
                   className={`h-full rounded-full transition-all duration-500 ${
-                    leadOwnerYearlyReport.totalCoreTarget > 0 &&
-                    leadOwnerYearlyReport.yearlyTotal >= leadOwnerYearlyReport.totalCoreTarget
+                    leadOwnerYearlyReport.essentialsCard.pct >= 100
                       ? 'bg-emerald-500'
-                      : leadOwnerYearlyReport.totalCoreTarget > 0 &&
-                        leadOwnerYearlyReport.yearlyTotal >= leadOwnerYearlyReport.totalCoreTarget * 0.75
+                      : leadOwnerYearlyReport.essentialsCard.pct >= 75
                       ? 'bg-blue-600'
                       : 'bg-amber-500'
                   }`}
-                  style={{
-                    width: `${
-                      leadOwnerYearlyReport.totalCoreTarget > 0
-                        ? Math.min(
-                            100,
-                            Math.round((leadOwnerYearlyReport.yearlyTotal / leadOwnerYearlyReport.totalCoreTarget) * 100)
-                          )
-                        : 0
-                    }%`,
-                  }}
+                  style={{ width: `${Math.min(100, leadOwnerYearlyReport.essentialsCard.pct)}%` }}
                 />
               </div>
-              <div className="flex items-center justify-between text-[10px] font-bold text-slate-500">
-                <span className="text-emerald-600">Mktg: {leadOwnerYearlyReport.totalMarketing}</span>
-                <span>Non-Mktg: {leadOwnerYearlyReport.totalNonMarketing}</span>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono tabular-nums text-slate-600">
+                <span>
+                  <span className="font-semibold text-emerald-700">
+                    Mktg: {leadOwnerYearlyReport.essentialsCard.marketing}
+                  </span>{' '}
+                  · Non-Mktg: {leadOwnerYearlyReport.essentialsCard.nonMarketing}
+                </span>
+                <span className="text-slate-500">
+                  Wkdy: {leadOwnerYearlyReport.essentialsCard.weekdayEnrolled}/
+                  {leadOwnerYearlyReport.essentialsCard.weekdayTarget} · Wknd:{' '}
+                  {leadOwnerYearlyReport.essentialsCard.weekendEnrolled}/
+                  {leadOwnerYearlyReport.essentialsCard.weekendTarget}
+                </span>
               </div>
+
+              {leadOwnerYearlyReport.coreRows.length > 0 && (
+                <div className="pt-2 border-t border-slate-200/70 flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="font-semibold text-slate-500">Owners</span>
+                  <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1 font-mono tabular-nums">
+                    {leadOwnerYearlyReport.coreRows.map((r) => (
+                      <span key={r.owner} className="text-slate-700">
+                        <span className="font-sans font-semibold text-slate-500">{r.owner}:</span>{' '}
+                        <strong className="text-slate-950">{r.essTotal}</strong>
+                        <span className="text-slate-400">/{r.essTarget ?? 0}</span>
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           </div>
 
-          {/* Core Lead Owner Cards (Rejna, Saurav, Aakib) */}
-          {leadOwnerYearlyReport.coreRows.map((ownerRow) => {
-            const pct = ownerRow.targetPct ?? 0;
-            return (
-              <div
-                key={ownerRow.owner}
-                onClick={() =>
-                  setExpandedOwnerNames((prev) =>
-                    prev.includes(ownerRow.owner)
-                      ? prev.filter((name) => name !== ownerRow.owner)
-                      : [...prev, ownerRow.owner]
-                  )
-                }
-                className="bg-white p-4 rounded-2xl border border-slate-100 shadow-sm hover:border-blue-200 transition-all cursor-pointer flex flex-col justify-between"
-              >
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-extrabold text-slate-800 uppercase tracking-wider">
-                    {ownerRow.owner}
-                  </span>
-                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-lg bg-blue-50 text-blue-700 border border-blue-100">
-                    {ownerRow.sharePct.toFixed(1)}% share
-                  </span>
+          {/* Scorecard 2: TASC Advanced */}
+          <div
+            className={`p-5 rounded-2xl border border-slate-200/80 bg-slate-50/40 flex flex-col justify-between gap-3.5 transition-opacity ${
+              leadOwnerYearlyReport.advancedCard.active ? 'opacity-100' : 'opacity-45'
+            }`}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <div className="flex items-baseline gap-2">
+                  <h4 className="text-sm font-extrabold text-slate-950">TASC Advanced</h4>
+                  <span className="text-xs font-medium text-slate-500">Part III–IV</span>
                 </div>
-
-                <div className="flex items-baseline gap-1.5 mt-2">
-                  <span className="text-3xl font-black text-slate-900">{ownerRow.total}</span>
-                  <span className="text-xs font-bold text-slate-400">/ {ownerRow.target ?? 0} target</span>
-                </div>
-
-                <div className="mt-3 space-y-1.5">
-                  <div className="w-full bg-slate-100 h-1.5 rounded-full overflow-hidden">
-                    <div
-                      className={`h-full rounded-full transition-all duration-500 ${
-                        pct >= 100
-                          ? 'bg-emerald-500'
-                          : pct >= 75
-                          ? 'bg-blue-500'
-                          : pct >= 50
-                          ? 'bg-amber-500'
-                          : 'bg-rose-500'
-                      }`}
-                      style={{ width: `${Math.min(100, pct)}%` }}
-                    />
-                  </div>
-                  <div className="flex items-center justify-between text-[10px] font-bold text-slate-500">
-                    <span>{pct}% of annual target</span>
-                    <span>Avg {ownerRow.avgPerBatch.toFixed(1)}/batch</span>
-                  </div>
-                </div>
+                <p className="text-xs text-slate-500 mt-0.5 font-mono tabular-nums">
+                  {leadOwnerYearlyReport.advancedCard.cohortCount}{' '}
+                  {leadOwnerYearlyReport.advancedCard.cohortCount === 1 ? 'cohort' : 'cohorts'} ·{' '}
+                  {activeReportPeriod.label}
+                </p>
               </div>
-            );
-          })}
+              <span
+                className={`text-sm font-extrabold font-mono tabular-nums ${
+                  leadOwnerYearlyReport.advancedCard.pct >= 100
+                    ? 'text-emerald-600'
+                    : leadOwnerYearlyReport.advancedCard.pct >= 75
+                    ? 'text-indigo-600'
+                    : 'text-amber-600'
+                }`}
+              >
+                {leadOwnerYearlyReport.advancedCard.pct}%
+              </span>
+            </div>
+
+            <div className="flex items-baseline gap-1.5 font-mono tabular-nums">
+              <span className="text-3xl font-black text-slate-950">
+                {leadOwnerYearlyReport.advancedCard.enrolled}
+              </span>
+              <span className="text-xs font-bold text-slate-400">
+                / {leadOwnerYearlyReport.advancedCard.target} seats
+              </span>
+            </div>
+
+            <div className="space-y-2">
+              <div className="w-full bg-slate-200/70 h-1.5 rounded-full overflow-hidden">
+                <div
+                  className={`h-full rounded-full transition-all duration-500 ${
+                    leadOwnerYearlyReport.advancedCard.pct >= 100
+                      ? 'bg-emerald-500'
+                      : leadOwnerYearlyReport.advancedCard.pct >= 75
+                      ? 'bg-indigo-600'
+                      : 'bg-amber-500'
+                  }`}
+                  style={{ width: `${Math.min(100, leadOwnerYearlyReport.advancedCard.pct)}%` }}
+                />
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono tabular-nums text-slate-600">
+                <span>
+                  <span className="font-semibold text-emerald-700">
+                    Mktg: {leadOwnerYearlyReport.advancedCard.marketing}
+                  </span>{' '}
+                  · Non-Mktg: {leadOwnerYearlyReport.advancedCard.nonMarketing}
+                </span>
+                <span className="text-slate-500">
+                  {leadOwnerYearlyReport.advancedCard.cohorts.length > 0
+                    ? leadOwnerYearlyReport.advancedCard.cohorts
+                        .map((c) => `${c.shortLabel}: ${c.enrolled}/${c.target}`)
+                        .join(' · ')
+                    : 'No cohorts in scope'}
+                </span>
+              </div>
+
+              {leadOwnerYearlyReport.coreRows.length > 0 && (
+                <div className="pt-2 border-t border-slate-200/70 flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="font-semibold text-slate-500">Owners</span>
+                  <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1 font-mono tabular-nums">
+                    {leadOwnerYearlyReport.coreRows.map((r) => (
+                      <span key={r.owner} className="text-slate-700">
+                        <span className="font-sans font-semibold text-slate-500">{r.owner}:</span>{' '}
+                        <strong className="text-slate-950">{r.advTotal}</strong>
+                        <span className="text-slate-400">/{r.advTarget ?? 0}</span>
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
         </div>
 
         {/* Lead Owner × Batch Matrix Table */}
