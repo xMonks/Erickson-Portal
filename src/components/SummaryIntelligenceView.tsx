@@ -7,7 +7,13 @@ import { saveAs } from 'file-saver';
 import { normalizeClientPartner, matchesClientPartner } from '../utils/clientPartner';
 import { normalizeLeadSource } from '../utils/leadSource';
 import { DEFAULT_PROGRAM_CATEGORY, normalizeProgramCategory } from '../utils/programCategory';
-import { getBatchTargetSpec, isWeekendBatch as isWeekendBatchHelper, isAdvancedProgram } from '../utils/tascTargets';
+import {
+  FY26_27_SUBTOTAL_SEATS,
+  FY26_27_TOTAL_SEATS,
+  getBatchTargetSpec,
+  isAdvancedProgram,
+  isWeekendBatch as isWeekendBatchHelper,
+} from '../utils/tascTargets';
 import TeamTargetsDashboard from './TeamTargetsDashboard';
 
 interface Participant {
@@ -558,74 +564,115 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
     };
   }, [selectedFinancialYear, selectedYear, selectedBatch, roiBatches, availableFinancialYears, availableYears, reportPeriod]);
 
-  // Chronological batches for the active report period (respecting year, FY, quarter, schedule & batch filters)
+  // Chronological cohorts for the active report period (respecting year, FY, quarter, schedule & batch filters)
   const yearlyReportBatches = useMemo(() => {
-    const configured = roiBatches.filter((b) => {
-      if (!b.startDate) return false;
-      const yr = b.startDate.split('-')[0];
-
-      if (activeReportPeriod.type === 'fy') {
-        if (getFinancialYearFromDate(b.startDate) !== activeReportPeriod.value) return false;
-      } else {
-        if (yr !== activeReportPeriod.value) return false;
-      }
-
-      if (selectedYear !== 'all' && yr !== selectedYear) return false;
-      if (selectedFinancialYear !== 'all' && getFinancialYearFromDate(b.startDate) !== selectedFinancialYear) {
-        return false;
-      }
-
-      if (selectedQuarters.length > 0) {
-        const q = getQuarterFromDate(b.startDate);
-        if (!q || !selectedQuarters.includes(q)) return false;
-      }
-
-      if (selectedSchedule === 'weekend' && !isWeekendBatch(b.id)) return false;
-      if (selectedSchedule === 'weekday' && isWeekendBatch(b.id)) return false;
-
-      if (selectedBatch !== 'all' && b.id !== selectedBatch) return false;
-
-      if (
-        selectedProgramCategory !== 'all' &&
-        selectedProgramCategory !== DEFAULT_PROGRAM_CATEGORY &&
-        !availableBatches.includes(b.id)
-      ) {
-        return false;
-      }
-
-      return true;
-    });
-
-    if (
-      selectedProgramCategory !== 'all' &&
-      selectedProgramCategory !== DEFAULT_PROGRAM_CATEGORY &&
-      selectedYear === 'all' &&
-      selectedFinancialYear === 'all' &&
-      selectedQuarters.length === 0
-    ) {
-      const configuredIds = new Set(configured.map((b) => b.id));
-      const synthetic = availableBatches
-        .filter((batchId) => {
-          if (configuredIds.has(batchId)) return false;
-          if (selectedSchedule === 'weekend' && !isWeekendBatch(batchId)) return false;
-          if (selectedSchedule === 'weekday' && isWeekendBatch(batchId)) return false;
-          if (selectedBatch !== 'all' && batchId !== selectedBatch) return false;
-          return true;
-        })
-        .map((batchId) => ({
-          id: batchId,
-          name: `Batch ${batchId}`,
-          startDate: '',
-          marketingBudget: 0,
-          revenuePerSeat: 0,
-          conversions: { Google: 0, Youtube: 0, Whatsapp: 0, Meta: 0, Linkedin: 0, Openai: 0, OTT: 0 },
-        }));
-      return [...configured, ...synthetic].sort((a, b) => (parseInt(a.id) || 0) - (parseInt(b.id) || 0));
+    interface ReportCohort {
+      key: string;
+      id: string;
+      label: string;
+      displayName: string;
+      startDate: string;
+      programCategory?: string;
+      isAdvanced: boolean;
+      isWeekend: boolean;
     }
 
-    return configured.sort((a, b) => (parseInt(a.id) || 0) - (parseInt(b.id) || 0));
+    const cohorts: ReportCohort[] = [];
+
+    // 1. Configured ROI cohorts (TASC Essentials Weekday & Weekend)
+    if (selectedProgramCategory === 'all' || !isAdvancedProgram(selectedProgramCategory)) {
+      roiBatches.forEach((b) => {
+        if (!b.startDate) return;
+        const yr = b.startDate.split('-')[0];
+
+        if (activeReportPeriod.type === 'fy') {
+          if (getFinancialYearFromDate(b.startDate) !== activeReportPeriod.value) return;
+        } else {
+          if (yr !== activeReportPeriod.value) return;
+        }
+
+        if (selectedYear !== 'all' && yr !== selectedYear) return;
+        if (selectedFinancialYear !== 'all' && getFinancialYearFromDate(b.startDate) !== selectedFinancialYear) {
+          return;
+        }
+
+        if (selectedQuarters.length > 0) {
+          const q = getQuarterFromDate(b.startDate);
+          if (!q || !selectedQuarters.includes(q)) return;
+        }
+
+        const weekend = isWeekendBatch(b.id);
+        if (selectedSchedule === 'weekend' && !weekend) return;
+        if (selectedSchedule === 'weekday' && weekend) return;
+        if (selectedBatch !== 'all' && b.id !== selectedBatch) return;
+
+        if (
+          selectedProgramCategory !== 'all' &&
+          selectedProgramCategory !== DEFAULT_PROGRAM_CATEGORY &&
+          !availableBatches.includes(b.id)
+        ) {
+          return;
+        }
+
+        cohorts.push({
+          key: b.id,
+          id: b.id,
+          label: `B${b.id}`,
+          displayName: `Batch ${b.id}`,
+          startDate: b.startDate,
+          programCategory: DEFAULT_PROGRAM_CATEGORY,
+          isAdvanced: false,
+          isWeekend: weekend,
+        });
+      });
+    }
+
+    // 2. TASC Advanced cohorts (part of FY 2026-27 target plan)
+    const periodMatchesFy2627 =
+      (activeReportPeriod.type === 'fy' && activeReportPeriod.value === '2026-27') ||
+      (activeReportPeriod.type === 'cal' && activeReportPeriod.value === '2026');
+    const noSubDateExclusion =
+      (selectedYear === 'all' || selectedYear === '2026') &&
+      (selectedFinancialYear === 'all' || selectedFinancialYear === '2026-27') &&
+      selectedQuarters.length === 0;
+
+    if (
+      periodMatchesFy2627 &&
+      noSubDateExclusion &&
+      selectedSchedule !== 'weekend' &&
+      (selectedProgramCategory === 'all' || isAdvancedProgram(selectedProgramCategory))
+    ) {
+      const advBatchIds = new Set<string>();
+      participants.forEach((p) => {
+        if (isAdvancedProgram(p.programCategory) && p.batchNumber) {
+          advBatchIds.add(p.batchNumber);
+        }
+      });
+
+      Array.from(advBatchIds)
+        .sort((a, b) => (parseInt(a) || 0) - (parseInt(b) || 0))
+        .forEach((batchId) => {
+          if (selectedBatch !== 'all' && batchId !== selectedBatch) return;
+          cohorts.push({
+            key: `adv-${batchId}`,
+            id: batchId,
+            label: `Adv B${batchId}`,
+            displayName: `Adv Batch ${batchId}`,
+            startDate: '',
+            programCategory: 'TASC Advanced',
+            isAdvanced: true,
+            isWeekend: false,
+          });
+        });
+    }
+
+    return cohorts.sort((a, b) => {
+      if (a.isAdvanced !== b.isAdvanced) return a.isAdvanced ? 1 : -1;
+      return (parseInt(a.id) || 0) - (parseInt(b.id) || 0);
+    });
   }, [
     roiBatches,
+    participants,
     activeReportPeriod,
     selectedYear,
     selectedFinancialYear,
@@ -639,13 +686,59 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
   // Lead Owner-wise yearly report data
   const leadOwnerYearlyReport = useMemo(() => {
     const CORE_OWNERS = ['Rejna', 'Saurav', 'Aakib'] as const;
-    const batchIdSet = new Set(yearlyReportBatches.map((b) => b.id));
+    const cohortKeySet = new Set(yearlyReportBatches.map((b) => b.key));
     const batchCount = yearlyReportBatches.length;
-    const activeProgramScope = selectedProgramCategory !== 'all' ? selectedProgramCategory : undefined;
-    const perOwnerAnnualTarget = yearlyReportBatches.reduce(
-      (sum, b) => sum + getOwnerBatchTarget(b.id, activeProgramScope),
+
+    const isFullFy2627Scope =
+      activeReportPeriod.type === 'fy' &&
+      activeReportPeriod.value === '2026-27' &&
+      selectedYear === 'all' &&
+      (selectedFinancialYear === 'all' || selectedFinancialYear === '2026-27') &&
+      selectedQuarters.length === 0 &&
+      selectedBatch === 'all';
+
+    let perOwnerAnnualTarget = yearlyReportBatches.reduce(
+      (sum, b) => sum + getOwnerBatchTarget(b.id, b.programCategory),
       0
     );
+    let totalCoreTarget = yearlyReportBatches.reduce(
+      (sum, b) => sum + getBatchCapacityTarget(b.id, b.programCategory),
+      0
+    );
+
+    if (isFullFy2627Scope) {
+      if (selectedProgramCategory === 'all') {
+        if (selectedSchedule === 'all') {
+          totalCoreTarget = FY26_27_SUBTOTAL_SEATS; // 294 (216 Essentials + 42 Advanced + 36 Weekend)
+          perOwnerAnnualTarget = 98; // 72 + 14 + 12
+        } else if (selectedSchedule === 'weekday') {
+          totalCoreTarget = 258; // 216 Essentials + 42 Advanced
+          perOwnerAnnualTarget = 86; // 72 + 14
+        } else if (selectedSchedule === 'weekend') {
+          totalCoreTarget = 36;
+          perOwnerAnnualTarget = 12;
+        }
+      } else if (selectedProgramCategory === DEFAULT_PROGRAM_CATEGORY) {
+        if (selectedSchedule === 'all') {
+          totalCoreTarget = 252; // 216 Weekday + 36 Weekend
+          perOwnerAnnualTarget = 84; // 72 + 12
+        } else if (selectedSchedule === 'weekday') {
+          totalCoreTarget = 216;
+          perOwnerAnnualTarget = 72;
+        } else if (selectedSchedule === 'weekend') {
+          totalCoreTarget = 36;
+          perOwnerAnnualTarget = 12;
+        }
+      } else if (isAdvancedProgram(selectedProgramCategory)) {
+        if (selectedSchedule === 'weekend') {
+          totalCoreTarget = 0;
+          perOwnerAnnualTarget = 0;
+        } else {
+          totalCoreTarget = 42;
+          perOwnerAnnualTarget = 14;
+        }
+      }
+    }
 
     interface OwnerAccumulator {
       owner: string;
@@ -664,7 +757,7 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
       if (!existing) {
         const batchCounts: Record<string, number> = {};
         yearlyReportBatches.forEach((b) => {
-          batchCounts[b.id] = 0;
+          batchCounts[b.key] = 0;
         });
         existing = {
           owner,
@@ -688,7 +781,7 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
 
     const columnBatchTotals: Record<string, number> = {};
     yearlyReportBatches.forEach((b) => {
-      columnBatchTotals[b.id] = 0;
+      columnBatchTotals[b.key] = 0;
     });
 
     let yearlyTotal = 0;
@@ -696,13 +789,18 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
     let totalNonMarketing = 0;
 
     participants.forEach((p) => {
-      if (!batchIdSet.has(p.batchNumber)) return;
       if (
         selectedProgramCategory !== 'all' &&
         normalizeProgramCategory(p.programCategory) !== selectedProgramCategory
       ) {
         return;
       }
+
+      const cohortKey = isAdvancedProgram(p.programCategory)
+        ? `adv-${p.batchNumber}`
+        : p.batchNumber;
+
+      if (!cohortKeySet.has(cohortKey)) return;
 
       const owner = normalizeClientPartner(p.clientPartner);
       const isCore = (CORE_OWNERS as readonly string[]).includes(owner);
@@ -716,7 +814,7 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
         normalizedSource.toLowerCase() !== 'referrals';
 
       entry.total += 1;
-      entry.batchCounts[p.batchNumber] = (entry.batchCounts[p.batchNumber] || 0) + 1;
+      entry.batchCounts[cohortKey] = (entry.batchCounts[cohortKey] || 0) + 1;
 
       if (isMarketing) {
         entry.marketingCount += 1;
@@ -731,7 +829,7 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
       }
       entry.sourceBreakdown[sourceLabel].count += 1;
 
-      columnBatchTotals[p.batchNumber] = (columnBatchTotals[p.batchNumber] || 0) + 1;
+      columnBatchTotals[cohortKey] = (columnBatchTotals[cohortKey] || 0) + 1;
       yearlyTotal += 1;
     });
 
@@ -767,10 +865,6 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
       });
 
     const coreRows = rows.filter((r) => r.isCore);
-    const totalCoreTarget = yearlyReportBatches.reduce(
-      (sum, b) => sum + getBatchCapacityTarget(b.id, activeProgramScope),
-      0
-    );
 
     return {
       rows,
@@ -781,8 +875,22 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
       totalNonMarketing,
       totalCoreTarget,
       batchCount,
+      isFullFy2627Unfiltered:
+        isFullFy2627Scope && selectedProgramCategory === 'all' && selectedSchedule === 'all',
     };
-  }, [yearlyReportBatches, participants, selectedProgramCategory, isGlobalUser, currentUser]);
+  }, [
+    yearlyReportBatches,
+    participants,
+    activeReportPeriod,
+    selectedYear,
+    selectedFinancialYear,
+    selectedQuarters,
+    selectedSchedule,
+    selectedBatch,
+    selectedProgramCategory,
+    isGlobalUser,
+    currentUser,
+  ]);
 
   const handleExportLeadOwnerCsv = () => {
     const escapeCsv = (val: string | number) => {
@@ -798,7 +906,12 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
       'Team',
       'Marketing Leads',
       'Non-Marketing Leads',
-      ...yearlyReportBatches.map((b) => `Batch ${b.id} (${isWeekendBatch(b.id) ? 'Weekend' : 'Weekday'})`),
+      ...yearlyReportBatches.map(
+        (b) =>
+          `${b.displayName} (${
+            b.isAdvanced ? 'TASC Advanced' : b.isWeekend ? 'Weekend' : 'Weekday'
+          })`
+      ),
       `Total (${activeReportPeriod.label})`,
       'Annual Target',
       'Target Attainment %',
@@ -815,7 +928,7 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
           row.isCore ? 'Core Team' : 'Support / Other',
           row.marketingCount,
           row.nonMarketingCount,
-          ...yearlyReportBatches.map((b) => row.batchCounts[b.id] || 0),
+          ...yearlyReportBatches.map((b) => row.batchCounts[b.key] || 0),
           row.total,
           row.target ?? '-',
           row.targetPct !== null ? `${row.targetPct}%` : '-',
@@ -833,7 +946,7 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
         'All Owners',
         leadOwnerYearlyReport.totalMarketing,
         leadOwnerYearlyReport.totalNonMarketing,
-        ...yearlyReportBatches.map((b) => leadOwnerYearlyReport.columnBatchTotals[b.id] || 0),
+        ...yearlyReportBatches.map((b) => leadOwnerYearlyReport.columnBatchTotals[b.key] || 0),
         leadOwnerYearlyReport.yearlyTotal,
         leadOwnerYearlyReport.totalCoreTarget,
         leadOwnerYearlyReport.totalCoreTarget > 0
@@ -1791,6 +1904,11 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
                 / {leadOwnerYearlyReport.totalCoreTarget} seats
               </span>
             </div>
+            {leadOwnerYearlyReport.isFullFy2627Unfiltered && (
+              <div className="text-[10px] font-semibold text-slate-500 mt-0.5">
+                294 program seats · {FY26_27_TOTAL_SEATS} incl. 20 Add-ons
+              </div>
+            )}
             <div className="mt-3 space-y-1.5">
               <div className="w-full bg-slate-200/70 h-1.5 rounded-full overflow-hidden">
                 <div
@@ -1892,14 +2010,18 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
                           monthNum - 1
                         ]
                       : '';
-                  const weekend = isWeekendBatch(batch.id);
                   return (
-                    <th key={batch.id} className="pb-3 px-2.5 text-center">
+                    <th key={batch.key} className="pb-3 px-2.5 text-center">
                       <div className="text-slate-700 font-extrabold flex items-center justify-center gap-1">
-                        <span>B{batch.id}</span>
-                        {weekend && (
+                        <span>{batch.label}</span>
+                        {batch.isWeekend && (
                           <span className="text-[8px] font-extrabold uppercase px-1 py-0.5 rounded bg-violet-50 text-violet-700 border border-violet-200">
                             Wknd
+                          </span>
+                        )}
+                        {batch.isAdvanced && (
+                          <span className="text-[8px] font-extrabold uppercase px-1 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200">
+                            Adv
                           </span>
                         )}
                       </div>
@@ -1971,18 +2093,15 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
                         </td>
 
                         {yearlyReportBatches.map((batch) => {
-                          const count = row.batchCounts[batch.id] || 0;
+                          const count = row.batchCounts[batch.key] || 0;
                           const batchTarget = row.isCore
-                            ? getOwnerBatchTarget(
-                                batch.id,
-                                selectedProgramCategory !== 'all' ? selectedProgramCategory : undefined
-                              )
+                            ? getOwnerBatchTarget(batch.id, batch.programCategory)
                             : null;
                           const batchPct = batchTarget ? Math.round((count / batchTarget) * 100) : null;
 
                           if (!row.isCore || batchTarget === null) {
                             return (
-                              <td key={batch.id} className="py-3.5 px-2.5 text-center font-mono">
+                              <td key={batch.key} className="py-3.5 px-2.5 text-center font-mono">
                                 {count === 0 ? (
                                   <span className="text-slate-300 font-normal">0</span>
                                 ) : (
@@ -1993,7 +2112,7 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
                           }
 
                           return (
-                            <td key={batch.id} className="py-3.5 px-2 text-center font-mono">
+                            <td key={batch.key} className="py-3.5 px-2 text-center font-mono">
                               <div className="inline-flex flex-col items-center gap-0.5">
                                 <span
                                   className={`inline-flex items-baseline justify-center px-2 py-0.5 rounded-md border text-[11px] font-bold ${
@@ -2113,13 +2232,10 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
 
                                 <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5">
                                   {yearlyReportBatches.map((batch) => {
-                                    const done = row.batchCounts[batch.id] || 0;
-                                    const weekend = isWeekendBatch(batch.id);
+                                    const done = row.batchCounts[batch.key] || 0;
+                                    const weekend = batch.isWeekend;
                                     const target = row.isCore
-                                      ? getOwnerBatchTarget(
-                                          batch.id,
-                                          selectedProgramCategory !== 'all' ? selectedProgramCategory : undefined
-                                        )
+                                      ? getOwnerBatchTarget(batch.id, batch.programCategory)
                                       : null;
                                     const pct = target ? Math.round((done / target) * 100) : null;
                                     const diff = target !== null ? done - target : null;
@@ -2131,10 +2247,12 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
 
                                     return (
                                       <div
-                                        key={batch.id}
+                                        key={batch.key}
                                         className={`border rounded-xl p-3 flex flex-col justify-between transition-colors ${
                                           row.isCore && target !== null && done >= target
                                             ? 'bg-emerald-50/40 border-emerald-200/80'
+                                            : batch.isAdvanced
+                                            ? 'bg-indigo-50/30 border-indigo-200/70'
                                             : weekend
                                             ? 'bg-violet-50/30 border-violet-200/70'
                                             : 'bg-slate-50/80 border-slate-100'
@@ -2142,10 +2260,15 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
                                       >
                                         <div className="flex items-center justify-between gap-1">
                                           <span className="text-[11px] font-extrabold text-slate-700 flex items-center gap-1">
-                                            <span>Batch {batch.id}</span>
+                                            <span>{batch.displayName}</span>
                                             {weekend && (
                                               <span className="text-[8px] uppercase font-extrabold px-1 py-0.5 rounded bg-violet-100 text-violet-700">
                                                 Wknd
+                                              </span>
+                                            )}
+                                            {batch.isAdvanced && (
+                                              <span className="text-[8px] uppercase font-extrabold px-1 py-0.5 rounded bg-indigo-100 text-indigo-700">
+                                                Adv
                                               </span>
                                             )}
                                           </span>
@@ -2289,14 +2412,11 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
                     {leadOwnerYearlyReport.totalNonMarketing}
                   </td>
                   {yearlyReportBatches.map((batch) => {
-                    const batchTotal = leadOwnerYearlyReport.columnBatchTotals[batch.id] || 0;
-                    const batchTarget = getBatchCapacityTarget(
-                      batch.id,
-                      selectedProgramCategory !== 'all' ? selectedProgramCategory : undefined
-                    );
+                    const batchTotal = leadOwnerYearlyReport.columnBatchTotals[batch.key] || 0;
+                    const batchTarget = getBatchCapacityTarget(batch.id, batch.programCategory);
                     const batchPct = Math.round((batchTotal / batchTarget) * 100);
                     return (
-                      <td key={batch.id} className="py-3.5 px-2 text-center font-mono">
+                      <td key={batch.key} className="py-3.5 px-2 text-center font-mono">
                         <div className="text-slate-900 font-extrabold">
                           {batchTotal}
                           <span className="text-[10px] font-semibold text-slate-400">/{batchTarget}</span>
