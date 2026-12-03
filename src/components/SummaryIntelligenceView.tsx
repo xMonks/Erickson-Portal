@@ -854,10 +854,13 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
     let essWeekendTarget = essBatches
       .filter((b) => b.isWeekend)
       .reduce((sum, b) => sum + getBatchCapacityTarget(b.id, b.programCategory), 0);
-    let essOwnerTarget = essBatches.reduce(
-      (sum, b) => sum + getOwnerBatchTarget(b.id, b.programCategory),
-      0
-    );
+    let essWeekdayOwnerTarget = essBatches
+      .filter((b) => !b.isWeekend)
+      .reduce((sum, b) => sum + getOwnerBatchTarget(b.id, b.programCategory), 0);
+    let essWeekendOwnerTarget = essBatches
+      .filter((b) => b.isWeekend)
+      .reduce((sum, b) => sum + getOwnerBatchTarget(b.id, b.programCategory), 0);
+    let essOwnerTarget = essWeekdayOwnerTarget + essWeekendOwnerTarget;
 
     let advTarget = advBatches.reduce(
       (sum, b) => sum + getBatchCapacityTarget(b.id, b.programCategory),
@@ -876,6 +879,8 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
           essTarget = 252;
           essWeekdayTarget = 216;
           essWeekendTarget = 36;
+          essWeekdayOwnerTarget = 72;
+          essWeekendOwnerTarget = 12;
           essOwnerTarget = 84;
           advTarget = 42;
           advOwnerTarget = 14;
@@ -885,6 +890,8 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
           essTarget = 216;
           essWeekdayTarget = 216;
           essWeekendTarget = 0;
+          essWeekdayOwnerTarget = 72;
+          essWeekendOwnerTarget = 0;
           essOwnerTarget = 72;
           advTarget = 42;
           advOwnerTarget = 14;
@@ -894,6 +901,8 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
           essTarget = 36;
           essWeekdayTarget = 0;
           essWeekendTarget = 36;
+          essWeekdayOwnerTarget = 0;
+          essWeekendOwnerTarget = 12;
           essOwnerTarget = 12;
           advTarget = 0;
           advOwnerTarget = 0;
@@ -907,6 +916,8 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
           essTarget = 252;
           essWeekdayTarget = 216;
           essWeekendTarget = 36;
+          essWeekdayOwnerTarget = 72;
+          essWeekendOwnerTarget = 12;
           essOwnerTarget = 84;
         } else if (selectedSchedule === 'weekday') {
           totalCoreTarget = 216;
@@ -914,6 +925,8 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
           essTarget = 216;
           essWeekdayTarget = 216;
           essWeekendTarget = 0;
+          essWeekdayOwnerTarget = 72;
+          essWeekendOwnerTarget = 0;
           essOwnerTarget = 72;
         } else if (selectedSchedule === 'weekend') {
           totalCoreTarget = 36;
@@ -921,12 +934,16 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
           essTarget = 36;
           essWeekdayTarget = 0;
           essWeekendTarget = 36;
+          essWeekdayOwnerTarget = 0;
+          essWeekendOwnerTarget = 12;
           essOwnerTarget = 12;
         }
       } else if (isAdvancedProgram(selectedProgramCategory)) {
         essTarget = 0;
         essWeekdayTarget = 0;
         essWeekendTarget = 0;
+        essWeekdayOwnerTarget = 0;
+        essWeekendOwnerTarget = 0;
         essOwnerTarget = 0;
         if (selectedSchedule === 'weekend') {
           totalCoreTarget = 0;
@@ -947,6 +964,8 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
       isCore: boolean;
       total: number;
       essTotal: number;
+      essWeekdayTotal: number;
+      essWeekendTotal: number;
       advTotal: number;
       marketingCount: number;
       nonMarketingCount: number;
@@ -968,6 +987,8 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
           isCore,
           total: 0,
           essTotal: 0,
+          essWeekdayTotal: 0,
+          essWeekendTotal: 0,
           advTotal: 0,
           marketingCount: 0,
           nonMarketingCount: 0,
@@ -1038,8 +1059,10 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
         entry.essTotal += 1;
         essEnrolled += 1;
         if (isWeekendBatch(p.batchNumber, p.programCategory)) {
+          entry.essWeekendTotal += 1;
           essWeekendEnrolled += 1;
         } else {
+          entry.essWeekdayTotal += 1;
           essWeekdayEnrolled += 1;
         }
         if (isMarketing) essMarketing += 1;
@@ -1079,6 +1102,8 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
           target,
           targetPct,
           essTarget: entry.isCore ? essOwnerTarget : null,
+          essWeekdayTarget: entry.isCore ? essWeekdayOwnerTarget : null,
+          essWeekendTarget: entry.isCore ? essWeekendOwnerTarget : null,
           advTarget: entry.isCore ? advOwnerTarget : null,
           sharePct,
           avgPerBatch,
@@ -1135,8 +1160,10 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
         cohortCount: essBatches.length,
         weekdayEnrolled: essWeekdayEnrolled,
         weekdayTarget: essWeekdayTarget,
+        weekdayOwnerTarget: essWeekdayOwnerTarget,
         weekendEnrolled: essWeekendEnrolled,
         weekendTarget: essWeekendTarget,
+        weekendOwnerTarget: essWeekendOwnerTarget,
         marketing: essMarketing,
         nonMarketing: essNonMarketing,
       },
@@ -1144,6 +1171,7 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
         active: selectedProgramCategory === 'all' || isAdvancedProgram(selectedProgramCategory),
         enrolled: advEnrolled,
         target: advTarget,
+        ownerTarget: advOwnerTarget,
         pct: advPct,
         cohortCount: advBatches.length,
         marketing: advMarketing,
@@ -1179,8 +1207,9 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
       'Team',
       'Marketing Leads',
       'Non-Marketing Leads',
-      'TASC Essentials',
+      'TASC Essentials (Weekday)',
       'TASC Advanced',
+      'Weekend Essentials',
       ...yearlyReportBatches.map(
         (b) =>
           `${b.displayName} (${
@@ -1203,8 +1232,9 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
           row.isCore ? 'Core Team' : 'Support / Other',
           row.marketingCount,
           row.nonMarketingCount,
-          row.essTotal,
+          row.essWeekdayTotal,
           row.advTotal,
+          row.essWeekendTotal,
           ...yearlyReportBatches.map((b) => row.batchCounts[b.key] || 0),
           row.total,
           row.target ?? '-',
@@ -1223,8 +1253,9 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
         'All Owners',
         leadOwnerYearlyReport.totalMarketing,
         leadOwnerYearlyReport.totalNonMarketing,
-        leadOwnerYearlyReport.essentialsCard.enrolled,
+        leadOwnerYearlyReport.essentialsCard.weekdayEnrolled,
         leadOwnerYearlyReport.advancedCard.enrolled,
+        leadOwnerYearlyReport.essentialsCard.weekendEnrolled,
         ...yearlyReportBatches.map((b) => leadOwnerYearlyReport.columnBatchTotals[b.key] || 0),
         leadOwnerYearlyReport.yearlyTotal,
         leadOwnerYearlyReport.totalCoreTarget,
@@ -1437,12 +1468,20 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
     const ownerRows = Array.from(ownerMap.values())
       .map((entry) => {
         const eTarget = entry.isCore ? essOwnerTarget : null;
+        const ewTarget = entry.isCore ? essWeekdayOwnerTarget : null;
+        const ewkTarget = entry.isCore ? essWeekendOwnerTarget : null;
         const aTarget = entry.isCore ? advOwnerTarget : null;
         const cTarget = entry.isCore ? totalOwnerTarget : null;
         return {
           ...entry,
           essTarget: eTarget,
           essPct: eTarget && eTarget > 0 ? Math.round((entry.essActual / eTarget) * 100) : null,
+          essWeekdayTarget: ewTarget,
+          essWeekdayPct:
+            ewTarget && ewTarget > 0 ? Math.round((entry.essWeekdayActual / ewTarget) * 100) : null,
+          essWeekendTarget: ewkTarget,
+          essWeekendPct:
+            ewkTarget && ewkTarget > 0 ? Math.round((entry.essWeekendActual / ewkTarget) * 100) : null,
           advTarget: aTarget,
           advPct: aTarget && aTarget > 0 ? Math.round((entry.advActual / aTarget) * 100) : null,
           totalTarget: cTarget,
@@ -1877,6 +1916,10 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
                   : `${globalIntelligence.remainingSeats} seats remaining`}
                 {globalIntelligence.showAddonsNote ? ` · ${FY26_27_TOTAL_SEATS} incl. 20 Add-ons` : ''}
               </p>
+              <p className="text-[11px] font-mono tabular-nums text-slate-500 mt-1">
+                {globalIntelligence.essentials.weekdayTarget} Ess · {globalIntelligence.advanced.target} Adv ·{' '}
+                {globalIntelligence.essentials.weekendTarget} Wknd
+              </p>
             </div>
             <div className="w-full bg-slate-100 h-1.5 rounded-full overflow-hidden">
               <div
@@ -2065,17 +2108,24 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
               </div>
             </div>
 
-            {/* Per Lead Owner within TASC Essentials */}
+            {/* Per Lead Owner within TASC Essentials (Weekday + Weekend split) */}
             <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs">
-              <span className="font-semibold text-slate-500">Lead Owners</span>
+              <span className="font-semibold text-slate-500">Lead Owners (Wkdy + Wknd)</span>
               <div className="flex flex-wrap items-center gap-x-4 gap-y-1 font-mono tabular-nums">
                 {globalIntelligence.ownerRows
                   .filter((r) => r.isCore)
                   .map((r) => (
                     <span key={r.owner} className="text-slate-700">
                       <span className="font-sans font-semibold text-slate-500">{r.owner}:</span>{' '}
-                      <strong className="text-slate-950">{r.essActual}</strong>
-                      <span className="text-slate-400">/{r.essTarget ?? 0}</span>
+                      <strong className="text-slate-950">{r.essWeekdayActual}</strong>
+                      <span className="text-slate-400">/{r.essWeekdayTarget ?? 0}</span>
+                      {(r.essWeekendTarget ?? 0) > 0 && (
+                        <span className="text-slate-500">
+                          {' '}
+                          + {r.essWeekendActual}
+                          <span className="text-slate-400">/{r.essWeekendTarget}</span>
+                        </span>
+                      )}
                     </span>
                   ))}
               </div>
@@ -2207,12 +2257,13 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
           </div>
 
           <div className="overflow-x-auto custom-scrollbar">
-            <table className="w-full text-left border-collapse min-w-[820px]">
+            <table className="w-full text-left border-collapse min-w-[900px]">
               <thead>
                 <tr className="border-b border-slate-200 text-[11px] font-bold text-slate-500">
                   <th className="py-2.5 pr-4">Lead Owner</th>
-                  <th className="py-2.5 px-3 text-right">TASC Essentials</th>
-                  <th className="py-2.5 px-3 text-right">TASC Advanced</th>
+                  <th className="py-2.5 px-3 text-right">Essentials (I–II)</th>
+                  <th className="py-2.5 px-3 text-right">Advanced (III–IV)</th>
+                  <th className="py-2.5 px-3 text-right">Weekend</th>
                   <th className="py-2.5 px-4 text-right">Filtered Total vs Target</th>
                   <th className="py-2.5 px-3 text-right">Mktg / Self</th>
                   <th className="py-2.5 px-3 text-right">Share</th>
@@ -2242,16 +2293,16 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
                     </td>
 
                     <td className="py-3 px-3 text-right font-mono tabular-nums">
-                      {row.isCore && row.essTarget !== null ? (
+                      {row.isCore && row.essWeekdayTarget !== null ? (
                         <div>
-                          <span className="font-bold text-slate-900">{row.essActual}</span>
-                          <span className="text-slate-400"> / {row.essTarget}</span>
-                          {row.essTarget > 0 && (
-                            <span className="ml-1.5 text-[11px] text-slate-500">({row.essPct}%)</span>
+                          <span className="font-bold text-slate-900">{row.essWeekdayActual}</span>
+                          <span className="text-slate-400"> / {row.essWeekdayTarget}</span>
+                          {row.essWeekdayTarget > 0 && (
+                            <span className="ml-1.5 text-[11px] text-slate-500">({row.essWeekdayPct}%)</span>
                           )}
                         </div>
                       ) : (
-                        <span className="font-semibold text-slate-700">{row.essActual}</span>
+                        <span className="font-semibold text-slate-700">{row.essWeekdayActual}</span>
                       )}
                     </td>
 
@@ -2266,6 +2317,20 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
                         </div>
                       ) : (
                         <span className="font-semibold text-slate-700">{row.advActual}</span>
+                      )}
+                    </td>
+
+                    <td className="py-3 px-3 text-right font-mono tabular-nums">
+                      {row.isCore && row.essWeekendTarget !== null ? (
+                        <div>
+                          <span className="font-bold text-slate-900">{row.essWeekendActual}</span>
+                          <span className="text-slate-400"> / {row.essWeekendTarget}</span>
+                          {row.essWeekendTarget > 0 && (
+                            <span className="ml-1.5 text-[11px] text-slate-500">({row.essWeekendPct}%)</span>
+                          )}
+                        </div>
+                      ) : (
+                        <span className="font-semibold text-slate-700">{row.essWeekendActual}</span>
                       )}
                     </td>
 
@@ -2332,10 +2397,13 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
                 <tr className="border-t-2 border-slate-200 bg-slate-50/70 text-xs font-extrabold text-slate-950 font-mono tabular-nums">
                   <td className="py-3 pr-4 font-sans">Filtered Total</td>
                   <td className="py-3 px-3 text-right">
-                    {globalIntelligence.essentials.enrolled} / {globalIntelligence.essentials.target}
+                    {globalIntelligence.essentials.weekdayEnrolled} / {globalIntelligence.essentials.weekdayTarget}
                   </td>
                   <td className="py-3 px-3 text-right">
                     {globalIntelligence.advanced.enrolled} / {globalIntelligence.advanced.target}
+                  </td>
+                  <td className="py-3 px-3 text-right">
+                    {globalIntelligence.essentials.weekendEnrolled} / {globalIntelligence.essentials.weekendTarget}
                   </td>
                   <td className="py-3 px-4 text-right">
                     {globalIntelligence.totalEnrolled} / {globalIntelligence.totalTarget} (
@@ -3125,13 +3193,23 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
 
               {leadOwnerYearlyReport.coreRows.length > 0 && (
                 <div className="pt-2 border-t border-slate-200/70 flex flex-wrap items-center justify-between gap-2 text-xs">
-                  <span className="font-semibold text-slate-500">Owners</span>
+                  <span className="font-semibold text-slate-500">
+                    Owners ({leadOwnerYearlyReport.essentialsCard.weekdayOwnerTarget} Ess ·{' '}
+                    {leadOwnerYearlyReport.essentialsCard.weekendOwnerTarget} Wknd)
+                  </span>
                   <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1 font-mono tabular-nums">
                     {leadOwnerYearlyReport.coreRows.map((r) => (
                       <span key={r.owner} className="text-slate-700">
                         <span className="font-sans font-semibold text-slate-500">{r.owner}:</span>{' '}
-                        <strong className="text-slate-950">{r.essTotal}</strong>
-                        <span className="text-slate-400">/{r.essTarget ?? 0}</span>
+                        <strong className="text-slate-950">{r.essWeekdayTotal}</strong>
+                        <span className="text-slate-400">/{r.essWeekdayTarget ?? 0}</span>
+                        {(r.essWeekendTarget ?? 0) > 0 && (
+                          <span className="text-slate-500">
+                            {' '}
+                            + {r.essWeekendTotal}
+                            <span className="text-slate-400">/{r.essWeekendTarget}</span>
+                          </span>
+                        )}
                       </span>
                     ))}
                   </div>
@@ -3150,7 +3228,9 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
               <div>
                 <div className="flex items-baseline gap-2">
                   <h4 className="text-sm font-extrabold text-slate-950">TASC Advanced</h4>
-                  <span className="text-xs font-medium text-slate-500">Part III–IV</span>
+                  <span className="text-xs font-medium text-slate-500">
+                    Part III–IV ({leadOwnerYearlyReport.advancedCard.ownerTarget}/owner)
+                  </span>
                 </div>
                 <p className="text-xs text-slate-500 mt-0.5 font-mono tabular-nums">
                   {leadOwnerYearlyReport.advancedCard.cohortCount}{' '}
@@ -3388,8 +3468,8 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
 
                         <td className="py-3.5 px-3 text-center">
                           {row.target !== null && row.targetPct !== null ? (
-                            <div className="flex flex-col items-center gap-1 min-w-[90px]">
-                              <span className="text-[11px] font-bold text-slate-800 font-mono">
+                            <div className="flex flex-col items-center gap-1 min-w-[140px]">
+                              <span className="text-[11px] font-bold text-slate-800 font-mono tabular-nums">
                                 {row.total} / {row.target}{' '}
                                 <span
                                   className={
@@ -3403,7 +3483,7 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
                                   ({row.targetPct}%)
                                 </span>
                               </span>
-                              <div className="w-20 bg-slate-100 h-1.5 rounded-full overflow-hidden">
+                              <div className="w-24 bg-slate-100 h-1.5 rounded-full overflow-hidden">
                                 <div
                                   className={`h-full rounded-full ${
                                     row.targetPct >= 100
@@ -3415,6 +3495,21 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
                                   style={{ width: `${Math.min(100, row.targetPct)}%` }}
                                 />
                               </div>
+                              <span className="text-[10px] font-mono tabular-nums text-slate-500 whitespace-nowrap">
+                                {[
+                                  (row.essWeekdayTarget ?? 0) > 0 || row.essWeekdayTotal > 0
+                                    ? `Ess ${row.essWeekdayTotal}/${row.essWeekdayTarget ?? 0}`
+                                    : null,
+                                  (row.advTarget ?? 0) > 0 || row.advTotal > 0
+                                    ? `Adv ${row.advTotal}/${row.advTarget ?? 0}`
+                                    : null,
+                                  (row.essWeekendTarget ?? 0) > 0 || row.essWeekendTotal > 0
+                                    ? `Wknd ${row.essWeekendTotal}/${row.essWeekendTarget ?? 0}`
+                                    : null,
+                                ]
+                                  .filter(Boolean)
+                                  .join(' · ')}
+                              </span>
                             </div>
                           ) : (
                             <span className="text-[10px] font-semibold text-slate-400">Support / Other</span>
@@ -3694,12 +3789,32 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
                   <td className="py-3.5 px-3 text-center font-mono text-blue-700">
                     {leadOwnerYearlyReport.yearlyTotal}
                   </td>
-                  <td className="py-3.5 px-3 text-center font-mono text-slate-700">
-                    {leadOwnerYearlyReport.yearlyTotal} / {leadOwnerYearlyReport.totalCoreTarget} (
-                    {leadOwnerYearlyReport.totalCoreTarget > 0
-                      ? Math.round((leadOwnerYearlyReport.yearlyTotal / leadOwnerYearlyReport.totalCoreTarget) * 100)
-                      : 0}
-                    %)
+                  <td className="py-3.5 px-3 text-center font-mono tabular-nums text-slate-700">
+                    <div>
+                      {leadOwnerYearlyReport.yearlyTotal} / {leadOwnerYearlyReport.totalCoreTarget} (
+                      {leadOwnerYearlyReport.totalCoreTarget > 0
+                        ? Math.round((leadOwnerYearlyReport.yearlyTotal / leadOwnerYearlyReport.totalCoreTarget) * 100)
+                        : 0}
+                      %)
+                    </div>
+                    <div className="text-[10px] font-semibold text-slate-500 whitespace-nowrap mt-0.5">
+                      {[
+                        leadOwnerYearlyReport.essentialsCard.weekdayTarget > 0 ||
+                        leadOwnerYearlyReport.essentialsCard.weekdayEnrolled > 0
+                          ? `Ess ${leadOwnerYearlyReport.essentialsCard.weekdayEnrolled}/${leadOwnerYearlyReport.essentialsCard.weekdayTarget}`
+                          : null,
+                        leadOwnerYearlyReport.advancedCard.target > 0 ||
+                        leadOwnerYearlyReport.advancedCard.enrolled > 0
+                          ? `Adv ${leadOwnerYearlyReport.advancedCard.enrolled}/${leadOwnerYearlyReport.advancedCard.target}`
+                          : null,
+                        leadOwnerYearlyReport.essentialsCard.weekendTarget > 0 ||
+                        leadOwnerYearlyReport.essentialsCard.weekendEnrolled > 0
+                          ? `Wknd ${leadOwnerYearlyReport.essentialsCard.weekendEnrolled}/${leadOwnerYearlyReport.essentialsCard.weekendTarget}`
+                          : null,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </div>
                   </td>
                   <td className="py-3.5 pl-3 text-right font-mono rounded-br-xl">
                     <div>{leadOwnerYearlyReport.yearlyTotal > 0 ? '100.0%' : '0.0%'}</div>
