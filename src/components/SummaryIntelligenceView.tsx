@@ -14,6 +14,18 @@ import {
   RotateCcw,
 } from 'lucide-react';
 import { motion } from 'motion/react';
+import {
+  ResponsiveContainer,
+  PieChart,
+  Pie,
+  Cell,
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+} from 'recharts';
 import { saveAs } from 'file-saver';
 import { normalizeClientPartner, matchesClientPartner } from '../utils/clientPartner';
 import { normalizeLeadSource } from '../utils/leadSource';
@@ -1850,370 +1862,712 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
         transition={{ duration: 0.2 }}
         className="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden"
       >
-        {/* Band A: 4-Column Global Target & Acquisition Strip */}
+        {/* Band A: 4-Column Visual Donut & Metric Cards */}
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-slate-200/80 border-b border-slate-200/80">
-          {/* Metric 1: Filtered Target Attainment */}
-          <div className="p-5 flex flex-col justify-between gap-3">
-            <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
-              <span>Filtered Seat Target</span>
-              <span className="font-mono tabular-nums font-bold text-slate-900">
-                {globalIntelligence.attainmentPct}%
-              </span>
-            </div>
-            <div>
-              <div className="flex items-baseline gap-1.5 font-mono tabular-nums">
-                <span className="text-3xl font-black text-slate-950 tracking-tight">
-                  {globalIntelligence.totalEnrolled}
-                </span>
-                <span className="text-sm font-bold text-slate-400">
-                  / {globalIntelligence.totalTarget} seats
-                </span>
-              </div>
-              <p className="text-xs text-slate-500 mt-1">
-                {globalIntelligence.remainingSeats === 0 && globalIntelligence.totalTarget > 0
-                  ? 'Target achieved'
-                  : `${globalIntelligence.remainingSeats} seats remaining`}
-                {globalIntelligence.showAddonsNote ? ` · ${FY26_27_TOTAL_SEATS} incl. 20 Add-ons` : ''}
-              </p>
-              <p className="text-[11px] font-mono tabular-nums text-slate-500 mt-1">
-                {globalIntelligence.essentials.weekdayTarget} Ess · {globalIntelligence.advanced.target} Adv ·{' '}
-                {globalIntelligence.essentials.weekendTarget} Wknd
-              </p>
-            </div>
-            <div className="w-full bg-slate-100 h-1.5 rounded-full overflow-hidden">
-              <div
-                className={`h-full rounded-full transition-all duration-300 ${
-                  globalIntelligence.attainmentPct >= 100
-                    ? 'bg-emerald-600'
-                    : globalIntelligence.attainmentPct >= 75
-                    ? 'bg-blue-600'
-                    : 'bg-amber-500'
-                }`}
-                style={{ width: `${Math.min(100, globalIntelligence.attainmentPct)}%` }}
-              />
-            </div>
-          </div>
-
-          {/* Metric 2: Revenue Realized vs Target */}
-          <div className="p-5 flex flex-col justify-between gap-3">
-            <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
-              <span>Revenue Realized (INR)</span>
-              <span className="font-mono tabular-nums text-slate-400">₹1.55L / seat</span>
-            </div>
-            <div>
-              <div className="text-2xl font-black text-slate-950 font-mono tabular-nums tracking-tight">
-                {formatINR(globalIntelligence.actualRevenue)}
-              </div>
-              <p className="text-xs text-slate-500 font-mono tabular-nums mt-1">
-                Target: {formatINR(globalIntelligence.targetRevenue)}
-              </p>
-            </div>
-            <div className="text-xs font-medium text-slate-500 font-mono tabular-nums">
-              Gap:{' '}
-              <span className="font-semibold text-slate-700">
-                {formatINR(
-                  Math.max(0, globalIntelligence.targetRevenue - globalIntelligence.actualRevenue)
-                )}
-              </span>
-            </div>
-          </div>
-
-          {/* Metric 3: Lead Source Attribution */}
-          <div className="p-5 flex flex-col justify-between gap-3">
-            <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
-              <span>Lead Source Mix</span>
-              <span className="font-mono tabular-nums text-slate-700">
-                {globalIntelligence.marketingPct}% Mktg · {globalIntelligence.nonMarketingPct}% Self
-              </span>
-            </div>
-            <div className="grid grid-cols-2 gap-3 font-mono tabular-nums">
-              <div>
-                <div className="text-2xl font-black text-emerald-700">
-                  {globalIntelligence.marketingCount}
-                </div>
-                <div className="text-xs font-sans font-medium text-slate-500">Marketing</div>
-              </div>
-              <div>
-                <div className="text-2xl font-black text-slate-800">
-                  {globalIntelligence.nonMarketingCount}
-                </div>
-                <div className="text-xs font-sans font-medium text-slate-500">Self & Non-Mktg</div>
-              </div>
-            </div>
-            <div className="w-full bg-slate-200 h-1.5 rounded-full overflow-hidden flex">
-              <div
-                className="h-full bg-emerald-600 transition-all duration-300"
-                style={{ width: `${globalIntelligence.marketingPct}%` }}
-              />
-            </div>
-          </div>
-
-          {/* Metric 4: Programs & Cohort Footprint */}
-          <div className="p-5 flex flex-col justify-between gap-3">
-            <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
-              <span>Cohort Coverage</span>
-              <span className="font-mono tabular-nums text-slate-700">
-                Avg {globalIntelligence.avgPerCohort.toFixed(1)} / cohort
-              </span>
-            </div>
-            <div>
-              <div className="flex items-baseline gap-1.5 font-mono tabular-nums">
-                <span className="text-3xl font-black text-slate-950">
-                  {globalIntelligence.cohortCount}
-                </span>
-                <span className="text-sm font-bold text-slate-400">
-                  {globalIntelligence.cohortCount === 1 ? 'cohort' : 'cohorts'}
-                </span>
-              </div>
-              <p className="text-xs text-slate-500 mt-1 font-mono tabular-nums">
-                {globalIntelligence.essentials.cohortCount} Essentials ·{' '}
-                {globalIntelligence.advanced.cohortCount} Advanced
-              </p>
-            </div>
-            <div className="text-xs font-medium text-slate-500">
-              {globalIntelligence.isFullFy2627Scope
-                ? 'Full FY 2026–27 planned annual target'
-                : 'Dynamic capacity across active filter slice'}
-            </div>
-          </div>
-        </div>
-
-        {/* Band B: Both Programs Target Comparison (TASC Essentials vs TASC Advanced) */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 divide-y lg:divide-y-0 lg:divide-x divide-slate-200/80 border-b border-slate-200/80">
-          {/* Program 1: TASC Essentials */}
-          <div
-            className={`p-5 sm:p-6 flex flex-col justify-between gap-4 transition-opacity ${
-              globalIntelligence.essentials.active ? 'opacity-100' : 'opacity-45 bg-slate-50/40'
-            }`}
-          >
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <div className="flex items-baseline gap-2">
-                  <h3 className="text-sm font-extrabold text-slate-950">TASC Essentials</h3>
-                  <span className="text-xs font-medium text-slate-500">Part I–II</span>
-                </div>
-                <p className="text-xs text-slate-500 mt-0.5 font-mono tabular-nums">
-                  {globalIntelligence.essentials.cohortCount} active /{' '}
-                  {globalIntelligence.essentials.plannedBatchCount} planned cohorts ·{' '}
-                  {globalIntelligence.essentials.marketingPct}% Mktg
-                </p>
-              </div>
-
-              <button
-                type="button"
-                onClick={() =>
-                  setSelectedProgramCategory((prev) =>
-                    prev === DEFAULT_PROGRAM_CATEGORY ? 'all' : DEFAULT_PROGRAM_CATEGORY
-                  )
-                }
-                className={`px-3 py-1 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                  selectedProgramCategory === DEFAULT_PROGRAM_CATEGORY
-                    ? 'bg-slate-900 text-white border-slate-900'
-                    : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-                }`}
-              >
-                {selectedProgramCategory === DEFAULT_PROGRAM_CATEGORY ? 'Showing Only' : 'Focus Program'}
-              </button>
-            </div>
-
-            <div className="space-y-2">
-              <div className="flex items-baseline justify-between gap-3">
-                <div className="flex items-baseline gap-1.5 font-mono tabular-nums">
-                  <span className="text-2xl font-black text-slate-950">
-                    {globalIntelligence.essentials.enrolled}
-                  </span>
-                  <span className="text-xs font-bold text-slate-400">
-                    / {globalIntelligence.essentials.target} seats ({globalIntelligence.essentials.pct}%)
+          {/* Metric 1: Seat Target Attainment Donut */}
+          {(() => {
+            const seatPieData = [
+              { name: 'Enrolled', value: globalIntelligence.totalEnrolled },
+              { name: 'Remaining', value: globalIntelligence.remainingSeats },
+            ];
+            const seatAccent =
+              globalIntelligence.attainmentPct >= 100
+                ? '#10b981'
+                : globalIntelligence.attainmentPct >= 75
+                ? '#2563eb'
+                : '#f59e0b';
+            return (
+              <div className="p-5 flex flex-col justify-between gap-3">
+                <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
+                  <span>Seat Target</span>
+                  <span className="font-mono tabular-nums text-slate-700">
+                    {globalIntelligence.totalEnrolled} / {globalIntelligence.totalTarget}
                   </span>
                 </div>
-                <div className="text-xs font-mono tabular-nums font-bold text-slate-700">
-                  {formatINR(globalIntelligence.essentials.actualRevenue)}{' '}
-                  <span className="font-normal text-slate-400">
-                    / {formatINR(globalIntelligence.essentials.targetRevenue)}
-                  </span>
-                </div>
-              </div>
-              <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden">
-                <div
-                  className={`h-full rounded-full transition-all duration-300 ${
-                    globalIntelligence.essentials.pct >= 100 ? 'bg-emerald-600' : 'bg-blue-600'
-                  }`}
-                  style={{ width: `${Math.min(100, globalIntelligence.essentials.pct)}%` }}
-                />
-              </div>
-            </div>
-
-            {/* Weekday & Weekend sub-targets */}
-            <div className="grid grid-cols-2 gap-4 pt-3 border-t border-slate-100 text-xs">
-              <div>
-                <div className="text-slate-500 font-medium">Weekday (36 / batch)</div>
-                <div className="mt-1 font-mono tabular-nums font-bold text-slate-900">
-                  {globalIntelligence.essentials.weekdayEnrolled} /{' '}
-                  {globalIntelligence.essentials.weekdayTarget}{' '}
-                  <span className="text-slate-500 font-semibold">
-                    ({globalIntelligence.essentials.weekdayPct}%)
-                  </span>
-                </div>
-              </div>
-              <div>
-                <div className="text-slate-500 font-medium">Weekend (18 / batch)</div>
-                <div className="mt-1 font-mono tabular-nums font-bold text-slate-900">
-                  {globalIntelligence.essentials.weekendEnrolled} /{' '}
-                  {globalIntelligence.essentials.weekendTarget}{' '}
-                  <span className="text-slate-500 font-semibold">
-                    ({globalIntelligence.essentials.weekendPct}%)
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            {/* Per Lead Owner within TASC Essentials (Weekday + Weekend split) */}
-            <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs">
-              <span className="font-semibold text-slate-500">Lead Owners (Wkdy + Wknd)</span>
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 font-mono tabular-nums">
-                {globalIntelligence.ownerRows
-                  .filter((r) => r.isCore)
-                  .map((r) => (
-                    <span key={r.owner} className="text-slate-700">
-                      <span className="font-sans font-semibold text-slate-500">{r.owner}:</span>{' '}
-                      <strong className="text-slate-950">{r.essWeekdayActual}</strong>
-                      <span className="text-slate-400">/{r.essWeekdayTarget ?? 0}</span>
-                      {(r.essWeekendTarget ?? 0) > 0 && (
-                        <span className="text-slate-500">
-                          {' '}
-                          + {r.essWeekendActual}
-                          <span className="text-slate-400">/{r.essWeekendTarget}</span>
-                        </span>
-                      )}
-                    </span>
-                  ))}
-              </div>
-            </div>
-          </div>
-
-          {/* Program 2: TASC Advanced */}
-          <div
-            className={`p-5 sm:p-6 flex flex-col justify-between gap-4 transition-opacity ${
-              globalIntelligence.advanced.active ? 'opacity-100' : 'opacity-45 bg-slate-50/40'
-            }`}
-          >
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <div className="flex items-baseline gap-2">
-                  <h3 className="text-sm font-extrabold text-slate-950">TASC Advanced</h3>
-                  <span className="text-xs font-medium text-slate-500">Part III–IV (21 / batch)</span>
-                </div>
-                <p className="text-xs text-slate-500 mt-0.5 font-mono tabular-nums">
-                  {globalIntelligence.advanced.cohortCount} active /{' '}
-                  {globalIntelligence.advanced.plannedBatchCount} planned cohorts ·{' '}
-                  {globalIntelligence.advanced.marketingPct}% Mktg
-                </p>
-              </div>
-
-              <button
-                type="button"
-                onClick={() =>
-                  setSelectedProgramCategory((prev) =>
-                    isAdvancedProgram(prev) ? 'all' : 'TASC Advanced'
-                  )
-                }
-                className={`px-3 py-1 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                  isAdvancedProgram(selectedProgramCategory)
-                    ? 'bg-slate-900 text-white border-slate-900'
-                    : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-                }`}
-              >
-                {isAdvancedProgram(selectedProgramCategory) ? 'Showing Only' : 'Focus Program'}
-              </button>
-            </div>
-
-            <div className="space-y-2">
-              <div className="flex items-baseline justify-between gap-3">
-                <div className="flex items-baseline gap-1.5 font-mono tabular-nums">
-                  <span className="text-2xl font-black text-slate-950">
-                    {globalIntelligence.advanced.enrolled}
-                  </span>
-                  <span className="text-xs font-bold text-slate-400">
-                    / {globalIntelligence.advanced.target} seats ({globalIntelligence.advanced.pct}%)
-                  </span>
-                </div>
-                <div className="text-xs font-mono tabular-nums font-bold text-slate-700">
-                  {formatINR(globalIntelligence.advanced.actualRevenue)}{' '}
-                  <span className="font-normal text-slate-400">
-                    / {formatINR(globalIntelligence.advanced.targetRevenue)}
-                  </span>
-                </div>
-              </div>
-              <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden">
-                <div
-                  className={`h-full rounded-full transition-all duration-300 ${
-                    globalIntelligence.advanced.pct >= 100 ? 'bg-emerald-600' : 'bg-indigo-600'
-                  }`}
-                  style={{ width: `${Math.min(100, globalIntelligence.advanced.pct)}%` }}
-                />
-              </div>
-            </div>
-
-            {/* Cohort breakdown inside TASC Advanced */}
-            <div className="grid grid-cols-2 gap-4 pt-3 border-t border-slate-100 text-xs">
-              {globalIntelligence.advanced.cohorts.length === 0 ? (
-                <div className="col-span-2 text-slate-400">
-                  No TASC Advanced cohorts in the active filter slice
-                </div>
-              ) : (
-                globalIntelligence.advanced.cohorts.map((advCohort) => (
-                  <div key={advCohort.key}>
-                    <div className="text-slate-500 font-medium truncate">
-                      {advCohort.displayName} · {advCohort.periodLabel}
-                    </div>
-                    <div className="mt-1 font-mono tabular-nums font-bold text-slate-900">
-                      {advCohort.enrolled} / {advCohort.target}{' '}
-                      <span
-                        className={`font-semibold ${
-                          advCohort.pct >= 100 ? 'text-emerald-600' : 'text-slate-500'
-                        }`}
-                      >
-                        ({advCohort.pct}%)
+                <div className="flex items-center gap-3">
+                  <div className="w-24 h-24 shrink-0 relative">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <PieChart>
+                        <Pie
+                          data={seatPieData}
+                          cx="50%"
+                          cy="50%"
+                          innerRadius={28}
+                          outerRadius={42}
+                          startAngle={90}
+                          endAngle={-270}
+                          dataKey="value"
+                          stroke="none"
+                        >
+                          <Cell fill={seatAccent} />
+                          <Cell fill="#e2e8f0" />
+                        </Pie>
+                        <Tooltip
+                          formatter={(val: any, name: any) => [`${val} seats`, name]}
+                          contentStyle={{ fontSize: '11px', borderRadius: '8px', border: '1px solid #e2e8f0' }}
+                        />
+                      </PieChart>
+                    </ResponsiveContainer>
+                    <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+                      <span className="text-sm font-black font-mono text-slate-900 tabular-nums">
+                        {globalIntelligence.attainmentPct}%
                       </span>
                     </div>
                   </div>
-                ))
-              )}
-            </div>
-
-            {/* Per Lead Owner within TASC Advanced */}
-            <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs">
-              <span className="font-semibold text-slate-500">Lead Owners</span>
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 font-mono tabular-nums">
-                {globalIntelligence.ownerRows
-                  .filter((r) => r.isCore)
-                  .map((r) => (
-                    <span key={r.owner} className="text-slate-700">
-                      <span className="font-sans font-semibold text-slate-500">{r.owner}:</span>{' '}
-                      <strong className="text-slate-950">{r.advActual}</strong>
-                      <span className="text-slate-400">/{r.advTarget ?? 0}</span>
-                    </span>
-                  ))}
+                  <div className="min-w-0 space-y-1 text-xs">
+                    <div className="text-lg font-black font-mono text-slate-950 tabular-nums leading-tight">
+                      {globalIntelligence.totalEnrolled}{' '}
+                      <span className="text-xs font-semibold text-slate-400">enrolled</span>
+                    </div>
+                    <div className="text-[11px] text-slate-500 tabular-nums">
+                      {globalIntelligence.remainingSeats} seats left
+                    </div>
+                    <div className="flex flex-wrap gap-1 pt-0.5 text-[10px] font-mono text-slate-500">
+                      <span className="bg-slate-100 px-1.5 py-0.5 rounded">Ess {globalIntelligence.essentials.weekdayTarget}</span>
+                      <span className="bg-slate-100 px-1.5 py-0.5 rounded">Adv {globalIntelligence.advanced.target}</span>
+                      <span className="bg-slate-100 px-1.5 py-0.5 rounded">Wknd {globalIntelligence.essentials.weekendTarget}</span>
+                    </div>
+                  </div>
+                </div>
               </div>
-            </div>
-          </div>
+            );
+          })()}
+
+          {/* Metric 2: Revenue Realized vs Target Donut */}
+          {(() => {
+            const revGap = Math.max(0, globalIntelligence.targetRevenue - globalIntelligence.actualRevenue);
+            const revPct =
+              globalIntelligence.targetRevenue > 0
+                ? Math.round((globalIntelligence.actualRevenue / globalIntelligence.targetRevenue) * 100)
+                : 0;
+            const revPieData = [
+              { name: 'Realized', value: globalIntelligence.actualRevenue },
+              { name: 'Gap', value: revGap },
+            ];
+            return (
+              <div className="p-5 flex flex-col justify-between gap-3">
+                <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
+                  <span>Revenue (INR)</span>
+                  <span className="font-mono tabular-nums text-slate-400">₹1.55L / seat</span>
+                </div>
+                <div className="flex items-center gap-3">
+                  <div className="w-24 h-24 shrink-0 relative">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <PieChart>
+                        <Pie
+                          data={revPieData}
+                          cx="50%"
+                          cy="50%"
+                          innerRadius={28}
+                          outerRadius={42}
+                          startAngle={90}
+                          endAngle={-270}
+                          dataKey="value"
+                          stroke="none"
+                        >
+                          <Cell fill="#10b981" />
+                          <Cell fill="#e2e8f0" />
+                        </Pie>
+                        <Tooltip
+                          formatter={(val: any, name: any) => [formatINR(Number(val)), name]}
+                          contentStyle={{ fontSize: '11px', borderRadius: '8px', border: '1px solid #e2e8f0' }}
+                        />
+                      </PieChart>
+                    </ResponsiveContainer>
+                    <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+                      <span className="text-sm font-black font-mono text-emerald-700 tabular-nums">
+                        {revPct}%
+                      </span>
+                    </div>
+                  </div>
+                  <div className="min-w-0 space-y-1">
+                    <div className="text-base font-black text-slate-950 font-mono tabular-nums tracking-tight truncate">
+                      {formatINR(globalIntelligence.actualRevenue)}
+                    </div>
+                    <div className="text-[11px] text-slate-500 font-mono tabular-nums truncate">
+                      Goal: {formatINR(globalIntelligence.targetRevenue)}
+                    </div>
+                    <div className="text-[11px] text-slate-500 font-mono tabular-nums truncate">
+                      Gap: {formatINR(revGap)}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
+
+          {/* Metric 3: Lead Source Mix Pie */}
+          {(() => {
+            const sourcePieData = [
+              { name: 'Marketing', value: globalIntelligence.marketingCount, color: '#10b981' },
+              { name: 'Self & Non-Mktg', value: globalIntelligence.nonMarketingCount, color: '#64748b' },
+            ];
+            return (
+              <div className="p-5 flex flex-col justify-between gap-3">
+                <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
+                  <span>Lead Source Mix</span>
+                  <span className="font-mono tabular-nums text-slate-700">
+                    {globalIntelligence.marketingPct}% / {globalIntelligence.nonMarketingPct}%
+                  </span>
+                </div>
+                <div className="flex items-center gap-3">
+                  <div className="w-24 h-24 shrink-0 relative">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <PieChart>
+                        <Pie
+                          data={sourcePieData}
+                          cx="50%"
+                          cy="50%"
+                          innerRadius={28}
+                          outerRadius={42}
+                          paddingAngle={3}
+                          dataKey="value"
+                          stroke="none"
+                        >
+                          {sourcePieData.map((entry) => (
+                            <Cell key={entry.name} fill={entry.color} />
+                          ))}
+                        </Pie>
+                        <Tooltip
+                          formatter={(val: any, name: any) => [`${val} leads`, name]}
+                          contentStyle={{ fontSize: '11px', borderRadius: '8px', border: '1px solid #e2e8f0' }}
+                        />
+                      </PieChart>
+                    </ResponsiveContainer>
+                    <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+                      <span className="text-xs font-black font-mono text-emerald-700 tabular-nums">
+                        {globalIntelligence.marketingPct}%
+                      </span>
+                    </div>
+                  </div>
+                  <div className="min-w-0 space-y-2 flex-1 text-xs">
+                    <div className="flex items-center justify-between">
+                      <span className="flex items-center gap-1.5 text-slate-600">
+                        <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 shrink-0" />
+                        Marketing
+                      </span>
+                      <span className="font-mono font-bold text-slate-900 tabular-nums">
+                        {globalIntelligence.marketingCount}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span className="flex items-center gap-1.5 text-slate-600">
+                        <span className="w-2.5 h-2.5 rounded-full bg-slate-500 shrink-0" />
+                        Self / Direct
+                      </span>
+                      <span className="font-mono font-bold text-slate-900 tabular-nums">
+                        {globalIntelligence.nonMarketingCount}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
+
+          {/* Metric 4: Program & Cohort Share Pie */}
+          {(() => {
+            const programPieData = [
+              { name: 'Essentials', value: globalIntelligence.essentials.enrolled, color: '#2563eb' },
+              { name: 'Advanced', value: globalIntelligence.advanced.enrolled, color: '#6366f1' },
+            ];
+            return (
+              <div className="p-5 flex flex-col justify-between gap-3">
+                <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
+                  <span>Program Share</span>
+                  <span className="font-mono tabular-nums text-slate-700">
+                    Avg {globalIntelligence.avgPerCohort.toFixed(1)} / cohort
+                  </span>
+                </div>
+                <div className="flex items-center gap-3">
+                  <div className="w-24 h-24 shrink-0 relative">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <PieChart>
+                        <Pie
+                          data={programPieData}
+                          cx="50%"
+                          cy="50%"
+                          innerRadius={28}
+                          outerRadius={42}
+                          paddingAngle={3}
+                          dataKey="value"
+                          stroke="none"
+                        >
+                          {programPieData.map((entry) => (
+                            <Cell key={entry.name} fill={entry.color} />
+                          ))}
+                        </Pie>
+                        <Tooltip
+                          formatter={(val: any, name: any) => [`${val} seats`, name]}
+                          contentStyle={{ fontSize: '11px', borderRadius: '8px', border: '1px solid #e2e8f0' }}
+                        />
+                      </PieChart>
+                    </ResponsiveContainer>
+                    <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
+                      <span className="text-sm font-black font-mono text-slate-900 leading-none tabular-nums">
+                        {globalIntelligence.cohortCount}
+                      </span>
+                      <span className="text-[9px] text-slate-400">cohorts</span>
+                    </div>
+                  </div>
+                  <div className="min-w-0 space-y-2 flex-1 text-xs">
+                    <div className="flex items-center justify-between">
+                      <span className="flex items-center gap-1.5 text-slate-600">
+                        <span className="w-2.5 h-2.5 rounded-full bg-blue-600 shrink-0" />
+                        Essentials ({globalIntelligence.essentials.cohortCount})
+                      </span>
+                      <span className="font-mono font-bold text-slate-900 tabular-nums">
+                        {globalIntelligence.essentials.enrolled}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span className="flex items-center gap-1.5 text-slate-600">
+                        <span className="w-2.5 h-2.5 rounded-full bg-indigo-500 shrink-0" />
+                        Advanced ({globalIntelligence.advanced.cohortCount})
+                      </span>
+                      <span className="font-mono font-bold text-slate-900 tabular-nums">
+                        {globalIntelligence.advanced.enrolled}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
         </div>
 
-        {/* Band C: Lead Owner-Wise Global Target Matrix (Filtered Scope) */}
-        <div className="p-5 sm:p-6 space-y-4">
+        {/* Band B: Both Programs Visual Charts (TASC Essentials vs TASC Advanced) */}
+        <div className="grid grid-cols-1 lg:grid-cols-2 divide-y lg:divide-y-0 lg:divide-x divide-slate-200/80 border-b border-slate-200/80">
+          {/* Program 1: TASC Essentials */}
+          {(() => {
+            const essRemaining = Math.max(0, globalIntelligence.essentials.target - globalIntelligence.essentials.enrolled);
+            const essDonutData = [
+              { name: 'Weekday', value: globalIntelligence.essentials.weekdayEnrolled, color: '#2563eb' },
+              { name: 'Weekend', value: globalIntelligence.essentials.weekendEnrolled, color: '#0ea5e9' },
+              { name: 'Remaining', value: essRemaining, color: '#e2e8f0' },
+            ];
+            const essOwnerChartData = globalIntelligence.ownerRows
+              .filter((r) => r.isCore)
+              .map((r) => ({
+                owner: r.owner,
+                Actual: r.essWeekdayActual + r.essWeekendActual,
+                Target: (r.essWeekdayTarget ?? 0) + (r.essWeekendTarget ?? 0),
+              }));
+
+            return (
+              <div
+                className={`p-5 sm:p-6 flex flex-col justify-between gap-5 transition-opacity ${
+                  globalIntelligence.essentials.active ? 'opacity-100' : 'opacity-45 bg-slate-50/40'
+                }`}
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <div className="flex items-baseline gap-2">
+                      <h3 className="text-sm font-extrabold text-slate-950">TASC Essentials</h3>
+                      <span className="text-xs font-medium text-slate-500">Part I–II</span>
+                    </div>
+                    <p className="text-xs text-slate-500 mt-0.5 font-mono tabular-nums">
+                      {globalIntelligence.essentials.cohortCount} / {globalIntelligence.essentials.plannedBatchCount} cohorts · {globalIntelligence.essentials.marketingPct}% Mktg
+                    </p>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSelectedProgramCategory((prev) =>
+                        prev === DEFAULT_PROGRAM_CATEGORY ? 'all' : DEFAULT_PROGRAM_CATEGORY
+                      )
+                    }
+                    className={`px-3 py-1 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                      selectedProgramCategory === DEFAULT_PROGRAM_CATEGORY
+                        ? 'bg-slate-900 text-white border-slate-900'
+                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                    }`}
+                  >
+                    {selectedProgramCategory === DEFAULT_PROGRAM_CATEGORY ? 'Showing Only' : 'Focus Program'}
+                  </button>
+                </div>
+
+                {/* Donut + Schedule Bars */}
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-center">
+                  <div className="sm:col-span-5 flex items-center gap-3">
+                    <div className="w-24 h-24 shrink-0 relative">
+                      <ResponsiveContainer width="100%" height="100%">
+                        <PieChart>
+                          <Pie
+                            data={essDonutData}
+                            cx="50%"
+                            cy="50%"
+                            innerRadius={28}
+                            outerRadius={42}
+                            dataKey="value"
+                            stroke="none"
+                          >
+                            {essDonutData.map((d) => (
+                              <Cell key={d.name} fill={d.color} />
+                            ))}
+                          </Pie>
+                          <Tooltip
+                            formatter={(val: any, name: any) => [`${val} seats`, name]}
+                            contentStyle={{ fontSize: '11px', borderRadius: '8px', border: '1px solid #e2e8f0' }}
+                          />
+                        </PieChart>
+                      </ResponsiveContainer>
+                      <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+                        <span className="text-sm font-black font-mono text-slate-900 tabular-nums">
+                          {globalIntelligence.essentials.pct}%
+                        </span>
+                      </div>
+                    </div>
+                    <div className="min-w-0 space-y-1">
+                      <div className="text-lg font-black font-mono text-slate-950 tabular-nums">
+                        {globalIntelligence.essentials.enrolled}
+                        <span className="text-xs font-semibold text-slate-400"> / {globalIntelligence.essentials.target}</span>
+                      </div>
+                      <div className="text-[11px] font-mono text-slate-600 tabular-nums truncate">
+                        {formatINR(globalIntelligence.essentials.actualRevenue)}
+                      </div>
+                      <div className="text-[10px] font-mono text-slate-400 tabular-nums truncate">
+                        Goal {formatINR(globalIntelligence.essentials.targetRevenue)}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Weekday vs Weekend visual bars */}
+                  <div className="sm:col-span-7 space-y-3 bg-slate-50/70 rounded-xl p-3.5 border border-slate-100">
+                    <div className="space-y-1">
+                      <div className="flex justify-between text-xs">
+                        <span className="font-medium text-slate-600 flex items-center gap-1.5">
+                          <span className="w-2 h-2 rounded-full bg-blue-600" />
+                          Weekday (36/batch)
+                        </span>
+                        <span className="font-mono font-bold text-slate-900 tabular-nums">
+                          {globalIntelligence.essentials.weekdayEnrolled}/{globalIntelligence.essentials.weekdayTarget} ({globalIntelligence.essentials.weekdayPct}%)
+                        </span>
+                      </div>
+                      <div className="w-full h-1.5 bg-slate-200 rounded-full overflow-hidden">
+                        <div
+                          className="h-full bg-blue-600 rounded-full"
+                          style={{ width: `${Math.min(100, globalIntelligence.essentials.weekdayPct)}%` }}
+                        />
+                      </div>
+                    </div>
+
+                    <div className="space-y-1">
+                      <div className="flex justify-between text-xs">
+                        <span className="font-medium text-slate-600 flex items-center gap-1.5">
+                          <span className="w-2 h-2 rounded-full bg-sky-500" />
+                          Weekend (18/batch)
+                        </span>
+                        <span className="font-mono font-bold text-slate-900 tabular-nums">
+                          {globalIntelligence.essentials.weekendEnrolled}/{globalIntelligence.essentials.weekendTarget} ({globalIntelligence.essentials.weekendPct}%)
+                        </span>
+                      </div>
+                      <div className="w-full h-1.5 bg-slate-200 rounded-full overflow-hidden">
+                        <div
+                          className="h-full bg-sky-500 rounded-full"
+                          style={{ width: `${Math.min(100, globalIntelligence.essentials.weekendPct)}%` }}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Essentials Lead Owners Bar Chart */}
+                <div className="pt-3 border-t border-slate-100">
+                  <div className="flex items-center justify-between text-xs mb-2">
+                    <span className="font-semibold text-slate-600">Lead Owners (Actual vs Target)</span>
+                    <div className="flex items-center gap-3 text-[11px] text-slate-500">
+                      <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-sm bg-blue-600" /> Actual</span>
+                      <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-sm bg-slate-300" /> Target</span>
+                    </div>
+                  </div>
+                  <div className="h-28 w-full">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <BarChart data={essOwnerChartData} margin={{ top: 4, right: 8, left: -24, bottom: 0 }}>
+                        <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
+                        <XAxis dataKey="owner" tick={{ fontSize: 11, fill: '#475569' }} axisLine={false} tickLine={false} />
+                        <YAxis tick={{ fontSize: 10, fill: '#94a3b8' }} axisLine={false} tickLine={false} />
+                        <Tooltip contentStyle={{ fontSize: '11px', borderRadius: '8px', border: '1px solid #e2e8f0' }} />
+                        <Bar dataKey="Actual" fill="#2563eb" radius={[4, 4, 0, 0]} barSize={18} />
+                        <Bar dataKey="Target" fill="#cbd5e1" radius={[4, 4, 0, 0]} barSize={18} />
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
+
+          {/* Program 2: TASC Advanced */}
+          {(() => {
+            const advRemaining = Math.max(0, globalIntelligence.advanced.target - globalIntelligence.advanced.enrolled);
+            const advDonutData = [
+              { name: 'Enrolled', value: globalIntelligence.advanced.enrolled, color: '#6366f1' },
+              { name: 'Remaining', value: advRemaining, color: '#e2e8f0' },
+            ];
+            const advOwnerChartData = globalIntelligence.ownerRows
+              .filter((r) => r.isCore)
+              .map((r) => ({
+                owner: r.owner,
+                Actual: r.advActual,
+                Target: r.advTarget ?? 0,
+              }));
+
+            return (
+              <div
+                className={`p-5 sm:p-6 flex flex-col justify-between gap-5 transition-opacity ${
+                  globalIntelligence.advanced.active ? 'opacity-100' : 'opacity-45 bg-slate-50/40'
+                }`}
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <div className="flex items-baseline gap-2">
+                      <h3 className="text-sm font-extrabold text-slate-950">TASC Advanced</h3>
+                      <span className="text-xs font-medium text-slate-500">Part III–IV (21 / batch)</span>
+                    </div>
+                    <p className="text-xs text-slate-500 mt-0.5 font-mono tabular-nums">
+                      {globalIntelligence.advanced.cohortCount} / {globalIntelligence.advanced.plannedBatchCount} cohorts · {globalIntelligence.advanced.marketingPct}% Mktg
+                    </p>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSelectedProgramCategory((prev) =>
+                        isAdvancedProgram(prev) ? 'all' : 'TASC Advanced'
+                      )
+                    }
+                    className={`px-3 py-1 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                      isAdvancedProgram(selectedProgramCategory)
+                        ? 'bg-slate-900 text-white border-slate-900'
+                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                    }`}
+                  >
+                    {isAdvancedProgram(selectedProgramCategory) ? 'Showing Only' : 'Focus Program'}
+                  </button>
+                </div>
+
+                {/* Donut + Cohort Progress Bars */}
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-center">
+                  <div className="sm:col-span-5 flex items-center gap-3">
+                    <div className="w-24 h-24 shrink-0 relative">
+                      <ResponsiveContainer width="100%" height="100%">
+                        <PieChart>
+                          <Pie
+                            data={advDonutData}
+                            cx="50%"
+                            cy="50%"
+                            innerRadius={28}
+                            outerRadius={42}
+                            startAngle={90}
+                            endAngle={-270}
+                            dataKey="value"
+                            stroke="none"
+                          >
+                            {advDonutData.map((d) => (
+                              <Cell key={d.name} fill={d.color} />
+                            ))}
+                          </Pie>
+                          <Tooltip
+                            formatter={(val: any, name: any) => [`${val} seats`, name]}
+                            contentStyle={{ fontSize: '11px', borderRadius: '8px', border: '1px solid #e2e8f0' }}
+                          />
+                        </PieChart>
+                      </ResponsiveContainer>
+                      <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+                        <span className="text-sm font-black font-mono text-slate-900 tabular-nums">
+                          {globalIntelligence.advanced.pct}%
+                        </span>
+                      </div>
+                    </div>
+                    <div className="min-w-0 space-y-1">
+                      <div className="text-lg font-black font-mono text-slate-950 tabular-nums">
+                        {globalIntelligence.advanced.enrolled}
+                        <span className="text-xs font-semibold text-slate-400"> / {globalIntelligence.advanced.target}</span>
+                      </div>
+                      <div className="text-[11px] font-mono text-slate-600 tabular-nums truncate">
+                        {formatINR(globalIntelligence.advanced.actualRevenue)}
+                      </div>
+                      <div className="text-[10px] font-mono text-slate-400 tabular-nums truncate">
+                        Goal {formatINR(globalIntelligence.advanced.targetRevenue)}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Cohort visual bars */}
+                  <div className="sm:col-span-7 space-y-3 bg-slate-50/70 rounded-xl p-3.5 border border-slate-100">
+                    {globalIntelligence.advanced.cohorts.length === 0 ? (
+                      <div className="text-xs text-slate-400 py-2">
+                        No TASC Advanced cohorts in active filter
+                      </div>
+                    ) : (
+                      globalIntelligence.advanced.cohorts.map((advCohort) => (
+                        <div key={advCohort.key} className="space-y-1">
+                          <div className="flex justify-between text-xs gap-2">
+                            <span className="font-medium text-slate-600 truncate">
+                              {advCohort.displayName} ({advCohort.periodLabel})
+                            </span>
+                            <span className="font-mono font-bold text-slate-900 tabular-nums shrink-0">
+                              {advCohort.enrolled}/{advCohort.target} ({advCohort.pct}%)
+                            </span>
+                          </div>
+                          <div className="w-full h-1.5 bg-slate-200 rounded-full overflow-hidden">
+                            <div
+                              className={`h-full rounded-full ${advCohort.pct >= 100 ? 'bg-emerald-500' : 'bg-indigo-600'}`}
+                              style={{ width: `${Math.min(100, advCohort.pct)}%` }}
+                            />
+                          </div>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </div>
+
+                {/* Advanced Lead Owners Bar Chart */}
+                <div className="pt-3 border-t border-slate-100">
+                  <div className="flex items-center justify-between text-xs mb-2">
+                    <span className="font-semibold text-slate-600">Lead Owners (Actual vs Target)</span>
+                    <div className="flex items-center gap-3 text-[11px] text-slate-500">
+                      <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-sm bg-indigo-500" /> Actual</span>
+                      <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-sm bg-slate-300" /> Target</span>
+                    </div>
+                  </div>
+                  <div className="h-28 w-full">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <BarChart data={advOwnerChartData} margin={{ top: 4, right: 8, left: -24, bottom: 0 }}>
+                        <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
+                        <XAxis dataKey="owner" tick={{ fontSize: 11, fill: '#475569' }} axisLine={false} tickLine={false} />
+                        <YAxis tick={{ fontSize: 10, fill: '#94a3b8' }} axisLine={false} tickLine={false} />
+                        <Tooltip contentStyle={{ fontSize: '11px', borderRadius: '8px', border: '1px solid #e2e8f0' }} />
+                        <Bar dataKey="Actual" fill="#6366f1" radius={[4, 4, 0, 0]} barSize={18} />
+                        <Bar dataKey="Target" fill="#cbd5e1" radius={[4, 4, 0, 0]} barSize={18} />
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
+        </div>
+
+        {/* Band C: Lead Owner-Wise Global Performance (Charts + Drilldown Table) */}
+        <div className="p-5 sm:p-6 space-y-5">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div>
               <h3 className="text-sm font-extrabold text-slate-950">
                 Lead Owner-Wise Global Performance
               </h3>
               <p className="text-xs text-slate-500 mt-0.5">
-                Program-by-program target progress & combined attainment for {globalIntelligence.scopeLabel}
+                Visual comparison &amp; program breakdown for {globalIntelligence.scopeLabel}
               </p>
             </div>
             <span className="text-xs font-medium text-slate-500 font-mono tabular-nums">
               {globalIntelligence.totalEnrolled} / {globalIntelligence.totalTarget} seats
             </span>
           </div>
+
+          {/* Visual Charts Row: Stacked Program BarChart + Enrollment Share Pie */}
+          {(() => {
+            const OWNER_PIE_COLORS = ['#2563eb', '#10b981', '#6366f1', '#f59e0b', '#64748b'];
+            const ownerChartData = globalIntelligence.ownerRows.map((r) => ({
+              owner: r.owner,
+              Essentials: r.essWeekdayActual,
+              Advanced: r.advActual,
+              Weekend: r.essWeekendActual,
+              Total: r.totalActual,
+              Target: r.totalTarget ?? 0,
+            }));
+            const ownerShareData = globalIntelligence.ownerRows
+              .filter((r) => r.totalActual > 0)
+              .map((r, i) => ({
+                name: r.owner,
+                value: r.totalActual,
+                color: OWNER_PIE_COLORS[i % OWNER_PIE_COLORS.length],
+              }));
+
+            return (
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+                <div className="lg:col-span-7 bg-slate-50/60 border border-slate-200/70 rounded-xl p-4">
+                  <div className="flex items-center justify-between mb-3 text-xs">
+                    <span className="font-semibold text-slate-700">Enrollments by Program vs Target</span>
+                    <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-500">
+                      <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-sm bg-blue-600" /> Essentials</span>
+                      <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-sm bg-indigo-500" /> Advanced</span>
+                      <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-sm bg-sky-400" /> Weekend</span>
+                      <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-sm bg-slate-300" /> Target</span>
+                    </div>
+                  </div>
+                  <div className="h-52 w-full">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <BarChart data={ownerChartData} margin={{ top: 6, right: 12, left: -18, bottom: 0 }}>
+                        <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
+                        <XAxis dataKey="owner" tick={{ fontSize: 11, fill: '#475569' }} axisLine={false} tickLine={false} />
+                        <YAxis tick={{ fontSize: 11, fill: '#94a3b8' }} axisLine={false} tickLine={false} />
+                        <Tooltip contentStyle={{ fontSize: '12px', borderRadius: '8px', border: '1px solid #e2e8f0' }} />
+                        <Bar dataKey="Essentials" stackId="actual" fill="#2563eb" barSize={22} />
+                        <Bar dataKey="Advanced" stackId="actual" fill="#6366f1" barSize={22} />
+                        <Bar dataKey="Weekend" stackId="actual" fill="#38bdf8" radius={[4, 4, 0, 0]} barSize={22} />
+                        <Bar dataKey="Target" fill="#cbd5e1" radius={[4, 4, 0, 0]} barSize={22} />
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </div>
+                </div>
+
+                <div className="lg:col-span-5 bg-slate-50/60 border border-slate-200/70 rounded-xl p-4 flex flex-col justify-between">
+                  <div className="flex items-center justify-between text-xs mb-2">
+                    <span className="font-semibold text-slate-700">Enrollment Share by Owner</span>
+                    <span className="font-mono text-slate-500 tabular-nums">{globalIntelligence.totalEnrolled} total</span>
+                  </div>
+                  <div className="flex items-center gap-4 my-auto">
+                    <div className="w-36 h-36 shrink-0">
+                      <ResponsiveContainer width="100%" height="100%">
+                        <PieChart>
+                          <Pie
+                            data={ownerShareData}
+                            cx="50%"
+                            cy="50%"
+                            innerRadius={38}
+                            outerRadius={60}
+                            paddingAngle={3}
+                            dataKey="value"
+                            stroke="none"
+                          >
+                            {ownerShareData.map((d) => (
+                              <Cell key={d.name} fill={d.color} />
+                            ))}
+                          </Pie>
+                          <Tooltip
+                            formatter={(val: any, name: any) => [`${val} seats`, name]}
+                            contentStyle={{ fontSize: '12px', borderRadius: '8px', border: '1px solid #e2e8f0' }}
+                          />
+                        </PieChart>
+                      </ResponsiveContainer>
+                    </div>
+                    <div className="flex-1 space-y-2 min-w-0 text-xs">
+                      {ownerShareData.map((d) => {
+                        const sharePct =
+                          globalIntelligence.totalEnrolled > 0
+                            ? Math.round((d.value / globalIntelligence.totalEnrolled) * 100)
+                            : 0;
+                        return (
+                          <div key={d.name} className="flex items-center justify-between gap-2">
+                            <span className="flex items-center gap-2 truncate text-slate-700 font-medium">
+                              <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: d.color }} />
+                              {d.name}
+                            </span>
+                            <span className="font-mono font-bold text-slate-900 tabular-nums shrink-0">
+                              {d.value} ({sharePct}%)
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
 
           <div className="overflow-x-auto custom-scrollbar">
             <table className="w-full text-left border-collapse min-w-[900px]">
