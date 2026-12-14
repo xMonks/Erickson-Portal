@@ -418,11 +418,25 @@ export default function DeveloperView({ currentUser = 'admin' }: { currentUser?:
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ senderId, user, pass })
       });
-      const data = await res.json().catch(() => ({}));
+      const rawText = await res.text();
+      let data: any = {};
+      try {
+        data = rawText ? JSON.parse(rawText) : {};
+      } catch {
+        data = {};
+      }
       if (res.ok && data.success) {
         setTestResult({ senderId, success: true, message: data.message });
       } else {
-        setTestResult({ senderId, success: false, error: data.error || "Failed to verify SMTP credentials." });
+        setTestResult({
+          senderId,
+          success: false,
+          error:
+            data.error ||
+            (rawText && !rawText.trim().startsWith("<")
+              ? `HTTP ${res.status}: ${rawText.slice(0, 200)}`
+              : `HTTP ${res.status}: Failed to verify SMTP credentials. Check Vercel Function logs if deployed.`),
+        });
       }
       await fetchEmailStatus();
     } catch (e: any) {
@@ -449,11 +463,25 @@ export default function DeveloperView({ currentUser = 'admin' }: { currentUser?:
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ senderId, testRecipient: testRecipient.trim(), user, pass })
       });
-      const data = await res.json().catch(() => ({}));
+      const rawText = await res.text();
+      let data: any = {};
+      try {
+        data = rawText ? JSON.parse(rawText) : {};
+      } catch {
+        data = {};
+      }
       if (res.ok && data.success) {
         setSendTestResult({ senderId, success: true, message: data.message });
       } else {
-        setSendTestResult({ senderId, success: false, error: data.error || "Failed to dispatch test email." });
+        setSendTestResult({
+          senderId,
+          success: false,
+          error:
+            data.error ||
+            (rawText && !rawText.trim().startsWith("<")
+              ? `HTTP ${res.status}: ${rawText.slice(0, 200)}`
+              : `HTTP ${res.status}: Failed to dispatch test email.`),
+        });
       }
     } catch (e: any) {
       setSendTestResult({ senderId, success: false, error: e.message || "Network error" });
