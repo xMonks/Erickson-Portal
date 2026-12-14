@@ -1,0 +1,725 @@
+import React, { useMemo, useState } from 'react';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Download,
+  Loader2,
+  Plus,
+  RefreshCw,
+  Trash2,
+  Users,
+  X,
+} from 'lucide-react';
+
+export interface MentoringMemberRef {
+  id: string;
+  name: string;
+  email: string;
+}
+
+export interface MentoringPairRow {
+  pairIndex: number;
+  coachId: string;
+  coachName: string;
+  coacheeId: string;
+  coacheeName: string;
+}
+
+export interface MentoringGroup {
+  id: string;
+  name: string;
+  size: number;
+  members: MentoringMemberRef[];
+  pairs: MentoringPairRow[];
+}
+
+export interface MentoringCohortSetup {
+  groups: MentoringGroup[];
+  updatedAt?: string;
+  updatedBy?: string;
+}
+
+interface MentoringSetupModalProps {
+  batchName: string;
+  participants: Array<{ id: string; firstName: string; lastName: string; email: string }>;
+  initialSetup?: MentoringCohortSetup;
+  isSaving: boolean;
+  onClose: () => void;
+  onSave: (setup: MentoringCohortSetup) => Promise<void>;
+}
+
+const OPEN_SLOT_PREFIX = '__open__';
+
+export function computeRecommendedGroupSizes(totalParticipants: number): number[] {
+  if (totalParticipants <= 10) return [10];
+  const evenTotal = totalParticipants % 2 === 0 ? totalParticipants : totalParticipants + 1;
+  const maxGroups = Math.max(1, Math.floor(evenTotal / 10));
+  const preferredGroups = Math.max(1, Math.round(evenTotal / 12));
+  const numGroups = Math.min(maxGroups, preferredGroups);
+  const totalPairs = evenTotal / 2;
+  const basePairs = Math.floor(totalPairs / numGroups);
+  const remPairs = totalPairs % numGroups;
+  return Array.from({ length: numGroups }, (_, idx) => (basePairs + (idx < remPairs ? 1 : 0)) * 2);
+}
+
+function buildGroupPairs(members: MentoringMemberRef[], groupSize: number): MentoringPairRow[] {
+  const safeSize = Math.max(2, groupSize);
+  const realMembers = members.slice(0, safeSize);
+  const openCount = Math.max(0, safeSize - realMembers.length);
+  const openSlots: MentoringMemberRef[] = Array.from({ length: openCount }, (_, idx) => ({
+    id: `${OPEN_SLOT_PREFIX}${realMembers.length + idx + 1}`,
+    name: `Open Seat #${realMembers.length + idx + 1}`,
+    email: '',
+  }));
+
+  // If 2+ real participants and either 0 or 2+ open seats exist, close real-participant cycle cleanly
+  // so every real participant both coaches and is coached by a real participant right at the top.
+  if (realMembers.length >= 2 && openSlots.length !== 1) {
+    const realPairs: MentoringPairRow[] = realMembers.map((coach, idx) => {
+      const coachee = realMembers[(idx + 1) % realMembers.length];
+      return {
+        pairIndex: idx + 1,
+        coachId: coach.id,
+        coachName: coach.name,
+        coacheeId: coachee.id,
+        coacheeName: coachee.name,
+      };
+    });
+    const openPairs: MentoringPairRow[] = openSlots.map((coach, idx) => {
+      const coachee = openSlots[(idx + 1) % openSlots.length];
+      return {
+        pairIndex: realMembers.length + idx + 1,
+        coachId: coach.id,
+        coachName: coach.name,
+        coacheeId: coachee.id,
+        coacheeName: coachee.name,
+      };
+    });
+    return [...realPairs, ...openPairs];
+  }
+
+  // Fallback for 0, 1, or odd single-open-slot bridge
+  const allSlots = [...realMembers, ...openSlots];
+  return allSlots.map((coach, idx) => {
+    const coachee = allSlots[(idx + 1) % allSlots.length];
+    return {
+      pairIndex: idx + 1,
+      coachId: coach.id,
+      coachName: coach.name,
+      coacheeId: coachee.id,
+      coacheeName: coachee.name,
+    };
+  });
+}
+
+function buildGroupsFromSizes(
+  sizes: number[],
+  members: MentoringMemberRef[],
+  shuffleMembers: boolean
+): MentoringGroup[] {
+  const ordered = [...members];
+  if (shuffleMembers) {
+    for (let i = ordered.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [ordered[i], ordered[j]] = [ordered[j], ordered[i]];
+    }
+  }
+
+  let cursor = 0;
+  return sizes.map((size, idx) => {
+    const labelChar = String.fromCharCode(65 + idx);
+    const assigned = ordered.slice(cursor, cursor + size);
+    cursor += assigned.length;
+    return {
+      id: `group_${idx + 1}`,
+      name: `Group ${labelChar}`,
+      size,
+      members: assigned,
+      pairs: buildGroupPairs(assigned, size),
+    };
+  });
+}
+
+export default function MentoringSetupModal({
+  batchName,
+  participants,
+  initialSetup,
+  isSaving,
+  onClose,
+  onSave,
+}: MentoringSetupModalProps) {
+  const memberPool: MentoringMemberRef[] = useMemo(
+    () =>
+      participants.map((p) => ({
+        id: p.id,
+        name: `${p.firstName || ''} ${p.lastName || ''}`.trim() || p.email || 'Participant',
+        email: p.email || '',
+      })),
+    [participants]
+  );
+
+  const [groups, setGroups] = useState<MentoringGroup[]>(() => {
+    if (initialSetup?.groups?.length) {
+      return initialSetup.groups;
+    }
+    const defaultSizes = computeRecommendedGroupSizes(memberPool.length);
+    return buildGroupsFromSizes(defaultSizes, memberPool, false);
+  });
+
+  const [activeGroupIdx, setActiveGroupIdx] = useState(0);
+  const [sizeInputs, setSizeInputs] = useState<string[]>(() =>
+    (initialSetup?.groups?.length ? initialSetup.groups.map((g) => g.size) : computeRecommendedGroupSizes(memberPool.length)).map(String)
+  );
+
+  const safeGroupIdx = Math.min(activeGroupIdx, Math.max(0, groups.length - 1));
+  const activeGroup = groups[safeGroupIdx];
+
+  // Live validation across all groups
+  const validation = useMemo(() => {
+    const errors: string[] = [];
+    const groupStats = groups.map((group, idx) => {
+      const parsedSize = Number(sizeInputs[idx] ?? group.size);
+      const isValidEvenSize =
+        Number.isInteger(parsedSize) && parsedSize >= 10 && parsedSize % 2 === 0;
+      if (!isValidEvenSize) {
+        errors.push(`${group.name}: Group size must be an even number and at least 10 (entered: "${sizeInputs[idx]}").`);
+      }
+
+      const coachCount = new Map<string, number>();
+      const coacheeCount = new Map<string, number>();
+      let hasSelfPair = false;
+
+      group.pairs.forEach((row) => {
+        if (row.coachId && row.coachId === row.coacheeId) {
+          hasSelfPair = true;
+        }
+        if (row.coachId && !row.coachId.startsWith(OPEN_SLOT_PREFIX)) {
+          coachCount.set(row.coachId, (coachCount.get(row.coachId) || 0) + 1);
+        }
+        if (row.coacheeId && !row.coacheeId.startsWith(OPEN_SLOT_PREFIX)) {
+          coacheeCount.set(row.coacheeId, (coacheeCount.get(row.coacheeId) || 0) + 1);
+        }
+      });
+
+      if (hasSelfPair) {
+        errors.push(`${group.name}: A participant cannot be both Coach and Coachee in the same pair.`);
+      }
+
+      const overCapMembers: string[] = [];
+      const memberBalances = group.members.map((m) => {
+        const asCoach = coachCount.get(m.id) || 0;
+        const asCoachee = coacheeCount.get(m.id) || 0;
+        if (asCoach > 2 || asCoachee > 2) {
+          overCapMembers.push(`${m.name} (Coach: ${asCoach}, Coachee: ${asCoachee})`);
+        }
+        return {
+          member: m,
+          asCoach,
+          asCoachee,
+          isExactOnceEach: asCoach === 1 && asCoachee === 1,
+          isOverCap: asCoach > 2 || asCoachee > 2,
+        };
+      });
+
+      if (overCapMembers.length > 0) {
+        errors.push(
+          `${group.name}: Cannot exceed 2 times in Coach or Coachee role — ${overCapMembers.join(', ')}.`
+        );
+      }
+
+      return {
+        isValidEvenSize,
+        hasSelfPair,
+        memberBalances,
+        allExactOnceEach:
+          memberBalances.length > 0 && memberBalances.every((b) => b.isExactOnceEach),
+      };
+    });
+
+    const totalConfiguredSeats = groups.reduce((sum, g) => sum + g.size, 0);
+    const totalAssignedParticipants = groups.reduce((sum, g) => sum + g.members.length, 0);
+
+    return {
+      errors,
+      canSave: errors.length === 0,
+      groupStats,
+      totalConfiguredSeats,
+      totalAssignedParticipants,
+    };
+  }, [groups, sizeInputs]);
+
+  const handleSizeInputChange = (idx: number, rawVal: string) => {
+    // Allow only digits so odd/invalid numbers show clear validation before fixing
+    const cleaned = rawVal.replace(/[^0-9]/g, '');
+    const nextInputs = [...sizeInputs];
+    nextInputs[idx] = cleaned;
+    setSizeInputs(nextInputs);
+
+    const num = Number(cleaned);
+    if (Number.isInteger(num) && num >= 10 && num % 2 === 0) {
+      setGroups((prev) =>
+        prev.map((g, gIdx) => {
+          if (gIdx !== idx) return g;
+          return {
+            ...g,
+            size: num,
+            pairs: buildGroupPairs(g.members, num),
+          };
+        })
+      );
+    }
+  };
+
+  const handleStepGroupSize = (idx: number, delta: number) => {
+    const current = groups[idx]?.size || 12;
+    const next = Math.max(10, current + delta);
+    const evenNext = next % 2 === 0 ? next : next + 1;
+    const nextInputs = [...sizeInputs];
+    nextInputs[idx] = String(evenNext);
+    setSizeInputs(nextInputs);
+    handleRegenerateFromSizes(
+      groups.map((g, gIdx) => (gIdx === idx ? evenNext : g.size)),
+      false
+    );
+  };
+
+  const handleRegenerateFromSizes = (targetSizes: number[], shuffle: boolean) => {
+    const nextGroups = buildGroupsFromSizes(targetSizes, memberPool, shuffle);
+    setGroups(nextGroups);
+    setSizeInputs(targetSizes.map(String));
+    setActiveGroupIdx((prev) => Math.min(prev, Math.max(0, nextGroups.length - 1)));
+  };
+
+  const handleAddGroup = () => {
+    const nextSizes = [...groups.map((g) => g.size), 12];
+    handleRegenerateFromSizes(nextSizes, false);
+    setActiveGroupIdx(nextSizes.length - 1);
+  };
+
+  const handleRemoveGroup = (idx: number) => {
+    if (groups.length <= 1) return;
+    const nextSizes = groups.filter((_, i) => i !== idx).map((g) => g.size);
+    handleRegenerateFromSizes(nextSizes, false);
+  };
+
+  const handlePairChange = (
+    groupIdx: number,
+    pairIdx: number,
+    role: 'coach' | 'coachee',
+    selectedMemberId: string
+  ) => {
+    setGroups((prev) =>
+      prev.map((g, gIdx) => {
+        if (gIdx !== groupIdx) return g;
+        const memberObj =
+          g.members.find((m) => m.id === selectedMemberId) ||
+          ({
+            id: selectedMemberId,
+            name: selectedMemberId.startsWith(OPEN_SLOT_PREFIX)
+              ? `Open Seat #${selectedMemberId.replace(OPEN_SLOT_PREFIX, '')}`
+              : 'Participant',
+            email: '',
+          } as MentoringMemberRef);
+
+        const nextPairs = g.pairs.map((row, rIdx) => {
+          if (rIdx !== pairIdx) return row;
+          return role === 'coach'
+            ? { ...row, coachId: memberObj.id, coachName: memberObj.name }
+            : { ...row, coacheeId: memberObj.id, coacheeName: memberObj.name };
+        });
+        return { ...g, pairs: nextPairs };
+      })
+    );
+  };
+
+  const handleExportPairsCsv = () => {
+    const headers = ['Group', 'Pair #', 'Coach', 'Coachee'];
+    const escapeCell = (val: string) => `"${String(val || '').replace(/"/g, '""')}"`;
+    const rows: string[] = [];
+    groups.forEach((g) => {
+      g.pairs.forEach((p) => {
+        rows.push([g.name, String(p.pairIndex), p.coachName, p.coacheeName].map(escapeCell).join(','));
+      });
+    });
+    const csv = [headers.join(','), ...rows].join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${batchName.replace(/\s+/g, '_')}_Mentoring_Pairs.csv`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  };
+
+  const activeStats = validation.groupStats[safeGroupIdx];
+  const openSlotsInActiveGroup = activeGroup
+    ? Array.from({ length: Math.max(0, activeGroup.size - activeGroup.members.length) }, (_, idx) => ({
+        id: `${OPEN_SLOT_PREFIX}${activeGroup.members.length + idx + 1}`,
+        name: `Open Seat #${activeGroup.members.length + idx + 1}`,
+        email: '',
+      }))
+    : [];
+  const dropdownOptions = activeGroup ? [...activeGroup.members, ...openSlotsInActiveGroup] : [];
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs">
+      <div className="bg-white rounded-3xl border border-slate-200 shadow-2xl w-full max-w-5xl max-h-[92vh] flex flex-col overflow-hidden">
+        {/* Header */}
+        <div className="px-6 py-5 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-slate-50/70">
+          <div>
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="px-2.5 py-0.5 rounded-full bg-indigo-50 border border-indigo-200 text-[10px] font-bold uppercase tracking-wider text-indigo-700">
+                Mentoring Step 1
+              </span>
+              <span className="px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 text-[11px] font-semibold inline-flex items-center gap-1">
+                <Users className="w-3 h-3 text-slate-500" />
+                {memberPool.length} Enrolled · {validation.totalConfiguredSeats} Mentoring Seats
+              </span>
+            </div>
+            <h3 className="text-xl font-bold text-slate-900 mt-1">
+              {batchName} — Mentoring Cohort Setup
+            </h3>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Even group sizes only (min 10 per group; e.g. 24 → 12+12, 36 → 12×3). Pair Coach &amp; Coachee so each person is Coach once &amp; Coachee once (never &gt; 2 times).
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-2 rounded-full text-slate-400 hover:text-slate-700 hover:bg-slate-200/70 self-end sm:self-center cursor-pointer"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        {/* Body */}
+        <div className="p-6 overflow-y-auto space-y-6 flex-1">
+          {/* Group Sizing Config Bar */}
+          <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div>
+                <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700">
+                  Group Allocation (Even Numbers Only · Min 10 / Group)
+                </h4>
+                <p className="text-[11px] text-slate-500">
+                  {memberPool.length < 10
+                    ? `Currently ${memberPool.length} participant(s) enrolled. Minimum group size is 10 (remaining seats stay open until enrollment completes).`
+                    : memberPool.length % 2 !== 0
+                    ? `${memberPool.length} participants enrolled (odd number). Group capacity uses even numbers (${validation.totalConfiguredSeats} seats) with 1 open seat or custom group counts.`
+                    : `Recommended split for ${memberPool.length} participants: ${computeRecommendedGroupSizes(memberPool.length).join(' + ')}.`}
+                </p>
+              </div>
+              <div className="flex items-center gap-2 flex-wrap">
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleRegenerateFromSizes(computeRecommendedGroupSizes(memberPool.length), false)
+                  }
+                  className="px-3 py-1.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-100 text-xs font-semibold text-slate-700 cursor-pointer"
+                >
+                  Auto-Split ({computeRecommendedGroupSizes(memberPool.length).join(' + ')})
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleRegenerateFromSizes(
+                      groups.map((g) => g.size),
+                      true
+                    )
+                  }
+                  className="px-3 py-1.5 rounded-xl bg-indigo-50 border border-indigo-200 hover:bg-indigo-100 text-xs font-semibold text-indigo-700 inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  Shuffle Pairs
+                </button>
+                <button
+                  type="button"
+                  onClick={handleAddGroup}
+                  className="px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  Add Group
+                </button>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap gap-3">
+              {groups.map((group, idx) => {
+                const rawVal = sizeInputs[idx] ?? String(group.size);
+                const parsed = Number(rawVal);
+                const valid = Number.isInteger(parsed) && parsed >= 10 && parsed % 2 === 0;
+                return (
+                  <div
+                    key={group.id}
+                    className={`flex items-center gap-2 px-3 py-2 rounded-xl border bg-white ${
+                      valid ? 'border-slate-200' : 'border-rose-400 bg-rose-50/40'
+                    }`}
+                  >
+                    <span className="text-xs font-bold text-slate-800">{group.name}:</span>
+                    <button
+                      type="button"
+                      onClick={() => handleStepGroupSize(idx, -2)}
+                      disabled={group.size <= 10}
+                      className="w-6 h-6 rounded-lg bg-slate-100 hover:bg-slate-200 disabled:opacity-40 text-xs font-bold text-slate-700 cursor-pointer"
+                      title="Decrease by 2"
+                    >
+                      -2
+                    </button>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      value={rawVal}
+                      onChange={(e) => handleSizeInputChange(idx, e.target.value)}
+                      className={`w-12 text-center py-1 rounded-lg border text-xs font-bold focus:outline-none ${
+                        valid
+                          ? 'border-slate-200 text-slate-900'
+                          : 'border-rose-400 text-rose-700 bg-rose-50'
+                      }`}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => handleStepGroupSize(idx, 2)}
+                      className="w-6 h-6 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-bold text-slate-700 cursor-pointer"
+                      title="Increase by 2"
+                    >
+                      +2
+                    </button>
+                    <span className="text-[11px] text-slate-400 font-medium">
+                      ({group.members.length} assigned)
+                    </span>
+                    {groups.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveGroup(idx)}
+                        className="p-1 text-slate-400 hover:text-rose-600 rounded cursor-pointer"
+                        title={`Remove ${group.name}`}
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+
+            {validation.errors.length > 0 && (
+              <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800 space-y-1">
+                {validation.errors.map((err, i) => (
+                  <p key={i} className="flex items-center gap-1.5 font-medium">
+                    <AlertTriangle className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+                    {err}
+                  </p>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Group Selector Tabs */}
+          <div className="flex items-center gap-2 overflow-x-auto pb-1">
+            {groups.map((group, idx) => {
+              const gStat = validation.groupStats[idx];
+              const isSelected = idx === safeGroupIdx;
+              return (
+                <button
+                  key={group.id}
+                  type="button"
+                  onClick={() => setActiveGroupIdx(idx)}
+                  className={`px-4 py-2 rounded-xl border text-xs font-bold flex items-center gap-2 whitespace-nowrap cursor-pointer transition-colors ${
+                    isSelected
+                      ? 'bg-slate-900 text-white border-slate-900'
+                      : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                  }`}
+                >
+                  <span>{group.name}</span>
+                  <span
+                    className={`px-1.5 py-0.5 rounded-md text-[10px] ${
+                      isSelected ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'
+                    }`}
+                  >
+                    {group.size} seats
+                  </span>
+                  {gStat?.allExactOnceEach && gStat.isValidEvenSize && !gStat.hasSelfPair && (
+                    <CheckCircle2
+                      className={`w-3.5 h-3.5 ${isSelected ? 'text-emerald-300' : 'text-emerald-600'}`}
+                    />
+                  )}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Active Group 2-Column Coach & Coachee Table + Role Balance */}
+          {activeGroup && (
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+              {/* Two-Column Coach & Coachee Pairing Table */}
+              <div className="lg:col-span-8 bg-white rounded-2xl border border-slate-200 overflow-hidden">
+                <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+                  <span className="text-xs font-bold uppercase tracking-wider text-slate-700">
+                    {activeGroup.name} Pairing Table ({activeGroup.pairs.length} Pairs)
+                  </span>
+                  <span className="text-[11px] font-medium text-slate-500">
+                    Each participant: 1× Coach &amp; 1× Coachee (Max 2)
+                  </span>
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse">
+                    <thead>
+                      <tr className="border-b border-slate-200 bg-slate-50/50 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                        <th className="py-2.5 px-4 w-14">#</th>
+                        <th className="py-2.5 px-4">Coach</th>
+                        <th className="py-2.5 px-4">Coachee</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 text-sm">
+                      {activeGroup.pairs.map((row, rowIdx) => {
+                        const isSelfPair = row.coachId && row.coachId === row.coacheeId;
+                        return (
+                          <tr
+                            key={row.pairIndex}
+                            className={isSelfPair ? 'bg-rose-50/70' : 'hover:bg-slate-50/60'}
+                          >
+                            <td className="py-2.5 px-4 text-xs font-mono font-bold text-slate-400">
+                              {row.pairIndex}
+                            </td>
+                            <td className="py-2 px-4">
+                              <select
+                                value={row.coachId}
+                                onChange={(e) =>
+                                  handlePairChange(safeGroupIdx, rowIdx, 'coach', e.target.value)
+                                }
+                                className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                              >
+                                {dropdownOptions.map((opt) => (
+                                  <option key={opt.id} value={opt.id}>
+                                    {opt.name}
+                                  </option>
+                                ))}
+                              </select>
+                            </td>
+                            <td className="py-2 px-4">
+                              <select
+                                value={row.coacheeId}
+                                onChange={(e) =>
+                                  handlePairChange(safeGroupIdx, rowIdx, 'coachee', e.target.value)
+                                }
+                                className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                              >
+                                {dropdownOptions.map((opt) => (
+                                  <option key={opt.id} value={opt.id}>
+                                    {opt.name}
+                                  </option>
+                                ))}
+                              </select>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              {/* Member Role Balance Strip */}
+              <div className="lg:col-span-4 bg-slate-50 rounded-2xl border border-slate-200 p-4 space-y-3">
+                <div>
+                  <h5 className="text-xs font-bold uppercase tracking-wider text-slate-700">
+                    {activeGroup.name} Role Balance
+                  </h5>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    Target: Coach 1× · Coachee 1× (Cannot exceed 2×)
+                  </p>
+                </div>
+
+                {activeStats && activeStats.memberBalances.length > 0 ? (
+                  <div className="space-y-1.5 max-h-[380px] overflow-y-auto pr-0.5">
+                    {activeStats.memberBalances.map(({ member, asCoach, asCoachee, isExactOnceEach, isOverCap }) => (
+                      <div
+                        key={member.id}
+                        className={`px-3 py-2 rounded-xl border text-xs flex items-center justify-between gap-2 ${
+                          isOverCap
+                            ? 'bg-rose-50 border-rose-300 text-rose-900'
+                            : isExactOnceEach
+                            ? 'bg-white border-emerald-200 text-slate-800'
+                            : 'bg-amber-50 border-amber-200 text-amber-900'
+                        }`}
+                      >
+                        <span className="font-semibold truncate">{member.name}</span>
+                        <div className="flex items-center gap-1.5 shrink-0 font-mono text-[11px]">
+                          <span
+                            className={`px-1.5 py-0.5 rounded font-bold ${
+                              asCoach > 2
+                                ? 'bg-rose-200 text-rose-900'
+                                : asCoach === 1
+                                ? 'bg-blue-50 text-blue-700'
+                                : 'bg-amber-100 text-amber-800'
+                            }`}
+                          >
+                            C:{asCoach}
+                          </span>
+                          <span
+                            className={`px-1.5 py-0.5 rounded font-bold ${
+                              asCoachee > 2
+                                ? 'bg-rose-200 text-rose-900'
+                                : asCoachee === 1
+                                ? 'bg-emerald-50 text-emerald-700'
+                                : 'bg-amber-100 text-amber-800'
+                            }`}
+                          >
+                            E:{asCoachee}
+                          </span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-xs text-slate-400 py-6 text-center">
+                    No participants assigned to {activeGroup.name} yet.
+                  </p>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Footer */}
+        <div className="px-6 py-4 border-t border-slate-100 bg-slate-50 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <button
+            type="button"
+            onClick={handleExportPairsCsv}
+            className="px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-100 text-xs font-semibold text-slate-700 inline-flex items-center justify-center gap-1.5 cursor-pointer"
+          >
+            <Download className="w-3.5 h-3.5 text-slate-500" />
+            Export Pairs CSV
+          </button>
+
+          <div className="flex items-center justify-end gap-2">
+            <button
+              type="button"
+              onClick={onClose}
+              disabled={isSaving}
+              className="px-4 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-100 text-xs font-semibold text-slate-700 cursor-pointer"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={isSaving || !validation.canSave}
+              onClick={() =>
+                onSave({
+                  groups,
+                  updatedAt: new Date().toISOString(),
+                })
+              }
+              className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              {isSaving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+              Save Mentoring Cohort Setup
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

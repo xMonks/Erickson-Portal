@@ -9,6 +9,7 @@ import { GoogleGenAI } from "@google/genai";
 import { readFileSync } from "fs";
 import { initializeApp } from "firebase/app";
 import { getFirestore, collection, getDocs, doc, getDoc, setDoc } from "firebase/firestore";
+import { registerJourneyReminderService } from "./src/shared/journeyReminderService";
 
 const currentFilename =
   typeof __filename !== "undefined"
@@ -130,7 +131,7 @@ async function startServer() {
   }
 
   app.use(cors());
-  app.use(express.json());
+  app.use(express.json({ limit: "25mb" }));
 
   // API routes
   app.post("/api/add-to-calendar", async (req, res) => {
@@ -501,7 +502,7 @@ async function startServer() {
   });
 
   app.post("/api/send-generic-email", async (req, res) => {
-    const { to, cc, subject, html, senderId } = req.body;
+    const { to, cc, subject, html, senderId, attachments } = req.body;
     if (!to || !subject || !html) {
       return res.status(400).json({ error: "To, subject and html are required." });
     }
@@ -517,12 +518,26 @@ async function startServer() {
         });
       }
 
+      const formattedAttachments = Array.isArray(attachments)
+        ? attachments
+            .filter((att: any) => att && att.filename && att.content)
+            .map((att: any) => ({
+              filename: String(att.filename),
+              content: String(att.content),
+              encoding: att.encoding === "base64" ? "base64" : undefined,
+              contentType: att.contentType ? String(att.contentType) : undefined,
+            }))
+        : undefined;
+
       await selectedTransporter.sendMail({
         from: `"${fromName}" <${fromEmail}>`,
         to,
-        cc,
+        cc: cc || undefined,
         subject,
         html,
+        ...(formattedAttachments && formattedAttachments.length > 0
+          ? { attachments: formattedAttachments }
+          : {}),
       });
       return res.status(200).json({ message: `Email sent successfully via ${fromName}!` });
     } catch (err: any) {
@@ -711,6 +726,12 @@ async function startServer() {
       }
       res.status(500).json({ error: errorMsg });
     }
+  });
+
+  // Automated Journey Checklist Email Reminders (shared with Vercel api/index.ts)
+  const { runDueJourneyReminders } = registerJourneyReminderService(app, {
+    getDb: () => fbDb,
+    getTransporterForSender,
   });
 
   app.get("/api/latest-videos", async (req, res) => {
@@ -2191,6 +2212,13 @@ Respond with ONLY a valid JSON object matching this structure:
 
   app.listen(PORT, "0.0.0.0", () => {
     console.log(`Server running on http://localhost:${PORT}`);
+    // Run automatic -2d journey reminder sweep 10s after boot, then every 15 minutes
+    setTimeout(() => {
+      void runDueJourneyReminders("auto");
+    }, 10_000);
+    setInterval(() => {
+      void runDueJourneyReminders("auto");
+    }, 15 * 60 * 1000);
   });
 }
 
