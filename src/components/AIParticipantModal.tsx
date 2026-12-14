@@ -8,6 +8,7 @@ import { motion, AnimatePresence } from "motion/react";
 import { collection, doc, setDoc, writeBatch } from "firebase/firestore";
 import { db } from "../firebase";
 import { DEFAULT_PROGRAM_CATEGORY, PROGRAM_CATEGORY_OPTIONS, normalizeProgramCategory } from "../utils/programCategory";
+import { logActivity } from "../utils/activityLogger";
 
 interface AIParticipantModalProps {
   isOpen: boolean;
@@ -202,6 +203,13 @@ export default function AIParticipantModal({
       }
 
       await batch.commit();
+
+      void logActivity({
+        area: 'participants',
+        action: 'Added participants via AI modal',
+        summary: `Added ${savedDocs.length} participant(s) via AI modal (${savedDocs.map(d => `${d.firstName} ${d.lastName}`.trim()).slice(0, 3).join(', ')}${savedDocs.length > 3 ? '...' : ''})`,
+        details: { count: savedDocs.length },
+      });
 
       setSavedCount(savedDocs.length);
       setSaveSuccess(true);

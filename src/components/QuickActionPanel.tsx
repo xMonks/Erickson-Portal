@@ -8,6 +8,7 @@ import {
   Briefcase, GraduationCap, Link2, Plus, Sparkles, ChevronRight, Eye
 } from "lucide-react";
 import { DEFAULT_PROGRAM_CATEGORY, PROGRAM_CATEGORY_OPTIONS, normalizeProgramCategory } from "../utils/programCategory";
+import { logActivity } from "../utils/activityLogger";
 
 // Predefined templates matching ResourcesView.tsx
 interface Template {
@@ -1604,6 +1605,14 @@ export default function QuickActionPanel({ isOpen, onClose, currentUser }: Quick
       });
 
       await setDoc(docRef, newParticipant);
+      void logActivity({
+        actor: currentUser,
+        area: 'participants',
+        action: 'Added participant (Quick Actions)',
+        summary: `Added ${addForm.firstName} ${addForm.lastName || ''}`.trim() + (addForm.batchNumber ? ` to Batch ${addForm.batchNumber}` : ''),
+        targetId: docRef.id,
+        targetLabel: addForm.email,
+      });
       setPanelStatus({ type: "success", message: `Participant "${addForm.firstName} ${addForm.lastName}" added successfully!` });
       
       // Reset form
@@ -1686,6 +1695,14 @@ export default function QuickActionPanel({ isOpen, onClose, currentUser }: Quick
 
       const resData = await response.json();
       if (response.ok) {
+        void logActivity({
+          actor: currentUser,
+          area: 'email',
+          action: 'Sent welcome email (Quick Actions)',
+          summary: `Sent welcome email to ${nameToUse ? `${nameToUse} (${emailToUse})` : emailToUse}`,
+          targetLabel: emailToUse,
+          details: { sender: emailForm.senderId },
+        });
         setPanelStatus({ type: "success", message: `Welcome email successfully sent to ${emailToUse}!` });
         setEmailForm({
           customName: "",
@@ -1757,6 +1774,14 @@ export default function QuickActionPanel({ isOpen, onClose, currentUser }: Quick
 
       const resData = await response.json().catch(() => ({}));
       if (response.ok) {
+        void logActivity({
+          actor: currentUser,
+          area: 'resources',
+          action: 'Shared resource (Quick Actions)',
+          summary: `Sent "${templateObj.name}" to ${nameToUse ? `${nameToUse} (${emailToUse})` : emailToUse}`,
+          targetLabel: emailToUse,
+          details: { template: templateObj.name, sender: resourceForm.senderId },
+        });
         setPanelStatus({ type: "success", message: `Resource template "${templateObj.name}" successfully sent to ${emailToUse}!` });
         setResourceForm({
           selectedTemplateId: TEMPLATES[0].id,

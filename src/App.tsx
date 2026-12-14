@@ -15,9 +15,11 @@ import BudgetView from "./components/BudgetView";
 import AIView from "./components/AIView";
 import TargetsView from "./components/TargetsView";
 import SummaryIntelligenceView from "./components/SummaryIntelligenceView";
+import JourneyView from "./components/JourneyView";
 import QuickActionPanel from "./components/QuickActionPanel";
 import Sidebar, { PortalView, PORTAL_NAV_ITEMS } from "./components/Sidebar";
 import { getCourseTimingParagraph } from "./utils/timingUtils";
+import { logActivity } from "./utils/activityLogger";
 
 const extractStartDate = (part1String?: string, batchStartDate?: string) => {
   if (batchStartDate) return batchStartDate;
@@ -89,8 +91,18 @@ export default function App() {
     });
   };
 
+  const allowedViews: PortalView[] | undefined =
+    currentUser === 'sheena' ? ['participants', 'journey'] : undefined;
+
   useEffect(() => {
-    if (!isLoggedIn) return;
+    if (!isLoggedIn || !allowedViews) return;
+    if (!allowedViews.includes(currentView)) {
+      setCurrentView(allowedViews[0]);
+    }
+  }, [isLoggedIn, currentUser, currentView]);
+
+  useEffect(() => {
+    if (!isLoggedIn || allowedViews) return;
     const handleShortcut = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
@@ -99,7 +111,7 @@ export default function App() {
     };
     window.addEventListener('keydown', handleShortcut);
     return () => window.removeEventListener('keydown', handleShortcut);
-  }, [isLoggedIn]);
+  }, [isLoggedIn, Boolean(allowedViews)]);
 
   useEffect(() => {
     const handleCopyCutPaste = (e: ClipboardEvent) => {
@@ -247,21 +259,30 @@ export default function App() {
       'Rejna': 'anjeR',
       'Preeti': 'iteerP',
       'Sheena': 'frm@xmonks.com',
+      'sheena': 'Sheena@123',
       'Vikram': 'markiV'
     };
 
     if (creds[username] && creds[username] === password) {
       setIsLoggedIn(true);
       setCurrentUser(username);
+      setCurrentView(username === 'sheena' ? 'participants' : 'dashboard');
       localStorage.setItem("isLoggedIn", "true");
       localStorage.setItem("currentUser", username);
       setLoginError("");
+      void logActivity({
+        actor: username,
+        area: 'auth',
+        action: 'Signed in',
+        summary: `${username} signed in to the portal`,
+      });
     } else {
       setLoginError("Invalid username or password.");
     }
   };
 
   const handleLogout = () => {
+    const actor = currentUser;
     hasBackfilledProgramCategoryRef.current = false;
     setIsLoggedIn(false);
     setCurrentUser("");
@@ -269,6 +290,14 @@ export default function App() {
     localStorage.removeItem("currentUser");
     setUsername("");
     setPassword("");
+    if (actor) {
+      void logActivity({
+        actor,
+        area: 'auth',
+        action: 'Signed out',
+        summary: `${actor} signed out of the portal`,
+      });
+    }
   };
 
   const isAdmin = currentUser === 'admin' || currentUser === 'marketing@xmonks.com';
@@ -313,6 +342,14 @@ export default function App() {
         setStatus({ 
           type: "success", 
           message: isTest ? `Test email sent to ${emailToUse}!` : "Welcome email sent successfully!" 
+        });
+        void logActivity({
+          actor: currentUser,
+          area: 'email',
+          action: isTest ? 'Sent test welcome email' : 'Sent welcome email',
+          summary: `${isTest ? 'Sent test welcome email' : 'Sent welcome email'} to ${nameToUse ? `${nameToUse} (${emailToUse})` : emailToUse}`,
+          targetLabel: emailToUse,
+          details: { sender: selectedSender, cc: ccEmail || 'none' },
         });
         if (!isTest) {
           setClientName("");
@@ -415,6 +452,17 @@ export default function App() {
     setBulkData([]);
     if (fileInputRef.current) fileInputRef.current.value = "";
     setStatus({ type: "success", message: `Bulk sending completed! ${report.filter(r => r.status === "Success").length} succeeded, ${report.filter(r => r.status === "Failed").length} failed.` });
+    void logActivity({
+      actor: currentUser,
+      area: 'email',
+      action: 'Bulk welcome email dispatch',
+      summary: `Sent bulk welcome emails (${report.filter(r => r.status === "Success").length} succeeded, ${report.filter(r => r.status === "Failed").length} failed)${selectedBatch ? ` for Batch ${selectedBatch}` : ''}`,
+      details: {
+        succeeded: report.filter(r => r.status === "Success").length,
+        failed: report.filter(r => r.status === "Failed").length,
+        sender: selectedSender,
+      },
+    });
   };
 
   const handleBulkCalendarAdd = async () => {
@@ -483,6 +531,17 @@ export default function App() {
     setBulkData([]);
     if (fileInputRef.current) fileInputRef.current.value = "";
     setStatus({ type: "success", message: `Bulk calendar sync completed! ${report.filter(r => r.status === "Success").length} succeeded, ${report.filter(r => r.status === "Failed").length} failed.` });
+    void logActivity({
+      actor: currentUser,
+      area: 'email',
+      action: 'Bulk calendar invite sync',
+      summary: `Synced calendar #${selectedCalendarNum} (${report.filter(r => r.status === "Success").length} succeeded, ${report.filter(r => r.status === "Failed").length} failed)`,
+      details: {
+        calendar: selectedCalendarNum,
+        succeeded: report.filter(r => r.status === "Success").length,
+        failed: report.filter(r => r.status === "Failed").length,
+      },
+    });
   };
 
   const downloadReport = () => {
@@ -610,10 +669,12 @@ export default function App() {
           <Sidebar
             currentView={currentView}
             onSelectView={(view) => {
+              if (allowedViews && !allowedViews.includes(view)) return;
               if (view === 'developer' && !isAdmin) return;
               setCurrentView(view);
             }}
             isAdmin={isAdmin}
+            allowedViews={allowedViews}
             currentUser={currentUser}
             participantsCount={participants.length}
             isCollapsed={isSidebarCollapsed}
@@ -654,20 +715,22 @@ export default function App() {
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2.5 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => setIsQuickActionOpen(true)}
-                    title="Open Quick Actions (Ctrl+K)"
-                    className="inline-flex items-center gap-2 px-3.5 py-2 min-h-[40px] rounded-xl border border-slate-200 bg-white hover:bg-slate-50 hover:border-slate-300 text-slate-700 font-semibold text-xs transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 whitespace-nowrap shrink-0"
-                  >
-                    <Zap className="w-4 h-4 text-blue-600 shrink-0" />
-                    <span className="hidden sm:inline">Quick Actions</span>
-                    <kbd className="hidden xl:inline-flex items-center px-1.5 py-0.5 text-[10px] font-mono font-medium text-slate-400 bg-slate-100 border border-slate-200 rounded">
-                      ⌘K
-                    </kbd>
-                  </button>
-                </div>
+                {!allowedViews && (
+                  <div className="flex items-center gap-2.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setIsQuickActionOpen(true)}
+                      title="Open Quick Actions (Ctrl+K)"
+                      className="inline-flex items-center gap-2 px-3.5 py-2 min-h-[40px] rounded-xl border border-slate-200 bg-white hover:bg-slate-50 hover:border-slate-300 text-slate-700 font-semibold text-xs transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 whitespace-nowrap shrink-0"
+                    >
+                      <Zap className="w-4 h-4 text-blue-600 shrink-0" />
+                      <span className="hidden sm:inline">Quick Actions</span>
+                      <kbd className="hidden xl:inline-flex items-center px-1.5 py-0.5 text-[10px] font-mono font-medium text-slate-400 bg-slate-100 border border-slate-200 rounded">
+                        ⌘K
+                      </kbd>
+                    </button>
+                  </div>
+                )}
               </div>
             </header>
 
@@ -679,9 +742,18 @@ export default function App() {
             ) : currentView === 'si' ? (
               <SummaryIntelligenceView currentUser={currentUser} />
             ) : currentView === 'developer' ? (
-              <DeveloperView />
+              <DeveloperView currentUser={currentUser} />
             ) : currentView === 'participants' ? (
               <ParticipantsView currentUser={currentUser} />
+            ) : currentView === 'journey' ? (
+              <JourneyView
+                currentUser={currentUser}
+                allowedViews={allowedViews}
+                onNavigate={(view) => {
+                  if (allowedViews && !allowedViews.includes(view)) return;
+                  setCurrentView(view);
+                }}
+              />
             ) : currentView === 'resources' ? (
               <ResourcesView currentUser={currentUser} onNavigateToDeveloper={() => setCurrentView('developer')} />
             ) : currentView === 'budget' ? (
@@ -1210,11 +1282,13 @@ export default function App() {
           </div>
 
           {/* Quick Action Drawer */}
-          <QuickActionPanel
-            isOpen={isQuickActionOpen}
-            onClose={() => setIsQuickActionOpen(false)}
-            currentUser={currentUser}
-          />
+          {!allowedViews && (
+            <QuickActionPanel
+              isOpen={isQuickActionOpen}
+              onClose={() => setIsQuickActionOpen(false)}
+              currentUser={currentUser}
+            />
+          )}
         </div>
       )}
     </div>

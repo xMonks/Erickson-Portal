@@ -10,6 +10,7 @@ import {
   Trash2, Download, AlertTriangle, Sparkles, LayoutGrid, ListFilter, HelpCircle, ArrowUpRight, ArrowDownRight, Coins, RefreshCw, Layers, Loader2
 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
+import { logActivity } from "../utils/activityLogger";
 
 interface Transaction {
   id: string;
@@ -232,11 +233,24 @@ export default function BudgetView() {
     });
     setRoiBatches(updated);
     await updateRoiDataInFirestore(updated, courseFee);
+    void logActivity({
+      area: 'budget',
+      action: 'Updated ROI conversion count',
+      summary: `Set ${platform} conversions for Batch ${batchId} to ${Math.max(0, newValue)}`,
+      targetId: batchId,
+      details: { platform, conversions: Math.max(0, newValue) },
+    });
   };
 
   const handleCourseFeeChange = async (val: number) => {
     setCourseFee(val);
     await updateRoiDataInFirestore(roiBatches, val);
+    void logActivity({
+      area: 'budget',
+      action: 'Updated ROI course fee',
+      summary: `Updated ROI course fee to ${formatCurrency(val)}`,
+      details: { courseFee: val },
+    });
   };
 
   const handleAddBatchSubmit = async (e: React.FormEvent) => {
@@ -255,6 +269,13 @@ export default function BudgetView() {
     const updated = [...roiBatches, newBatchObj];
     setRoiBatches(updated);
     await updateRoiDataInFirestore(updated, courseFee);
+    void logActivity({
+      area: 'budget',
+      action: 'Added ROI batch',
+      summary: `Added ${newBatchObj.name} (ID ${bId}, start ${newBatchObj.startDate}) to ROI configuration`,
+      targetId: bId,
+      targetLabel: newBatchObj.name,
+    });
 
     // Reset Form
     setNewBatchName("");
@@ -268,11 +289,23 @@ export default function BudgetView() {
     const updated = roiBatches.filter(b => b.id !== batchId);
     setRoiBatches(updated);
     await updateRoiDataInFirestore(updated, courseFee);
+    void logActivity({
+      area: 'budget',
+      action: 'Removed ROI batch',
+      summary: `Removed Batch ${batchId} from ROI configuration`,
+      targetId: batchId,
+    });
   };
 
   const handleUseCrmConversionsChange = async (val: boolean) => {
     setUseCrmConversions(val);
     await updateRoiDataInFirestore(roiBatches, courseFee, val);
+    void logActivity({
+      area: 'budget',
+      action: 'Toggled CRM conversions sync',
+      summary: `${val ? 'Enabled' : 'Disabled'} CRM automatic conversion sync for ROI`,
+      details: { useCrmConversions: val },
+    });
   };
 
   const toggleNewBatchSpendMonth = (m: string) => {
@@ -331,6 +364,12 @@ export default function BudgetView() {
           batch.delete(d.ref);
         });
         await batch.commit();
+        void logActivity({
+          area: 'budget',
+          action: 'Cleared budget ledger',
+          summary: `Cleared all ${snapshot.size} budget transaction(s)`,
+          details: { count: snapshot.size },
+        });
       }
     } catch (err) {
       console.error("Error clearing budget entries:", err);
@@ -364,6 +403,12 @@ export default function BudgetView() {
       });
 
       await batch.commit();
+      void logActivity({
+        area: 'budget',
+        action: 'Seeded case study budget data',
+        summary: `Loaded ${CASE_STUDY_TRANSACTIONS.length} case study budget transactions`,
+        details: { count: CASE_STUDY_TRANSACTIONS.length },
+      });
     } catch (err) {
       console.error("Error seeding Google case dataset:", err);
     } finally {
@@ -386,13 +431,21 @@ export default function BudgetView() {
     setFormMessage({ type: null, msg: "" });
 
     try {
-      await addDoc(collection(db, "adsBudgetTransactions"), {
+      const txRef = await addDoc(collection(db, "adsBudgetTransactions"), {
         platform: formPlatform,
         type: formType,
         amount: parseFloat(formAmount),
         date: formDate,
         description: formDescription,
         createdAt: new Date().toISOString()
+      });
+
+      void logActivity({
+        area: 'budget',
+        action: formType === 'credit' ? 'Added budget credit' : 'Recorded ad spend',
+        summary: `${formType === 'credit' ? 'Added credit' : 'Recorded spend'} of ${formatCurrency(parseFloat(formAmount))} on ${formPlatform} (${formDate}) — ${formDescription.trim()}`,
+        targetId: txRef.id,
+        details: { platform: formPlatform, type: formType, amount: parseFloat(formAmount), date: formDate },
       });
 
       setFormMessage({ type: "success", msg: "Transaction recorded successfully!" });
@@ -412,9 +465,18 @@ export default function BudgetView() {
   const performDeleteTransaction = async () => {
     if (!txToDelete) return;
     const id = txToDelete;
+    const deletedMeta = transactions.find(t => t.id === id);
     setTxToDelete(null);
     try {
       await deleteDoc(doc(db, "adsBudgetTransactions", id));
+      void logActivity({
+        area: 'budget',
+        action: 'Deleted budget transaction',
+        summary: deletedMeta
+          ? `Deleted ${deletedMeta.type} of ${formatCurrency(deletedMeta.amount)} on ${deletedMeta.platform} (${deletedMeta.date})`
+          : `Deleted budget transaction ${id}`,
+        targetId: id,
+      });
     } catch (err) {
       console.error("Error deleting record:", err);
     }

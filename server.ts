@@ -10,8 +10,14 @@ import { readFileSync } from "fs";
 import { initializeApp } from "firebase/app";
 import { getFirestore, collection, getDocs, doc, getDoc, setDoc } from "firebase/firestore";
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
+const currentFilename =
+  typeof __filename !== "undefined"
+    ? __filename
+    : import.meta?.url
+    ? fileURLToPath(import.meta.url)
+    : path.join(process.cwd(), "server.ts");
+const currentDirname =
+  typeof __dirname !== "undefined" ? __dirname : path.dirname(currentFilename);
 
 async function startServer() {
   const app = express();
@@ -2151,8 +2157,27 @@ Respond with ONLY a valid JSON object matching this structure:
 
   // Vite middleware for development
   if (process.env.NODE_ENV !== "production") {
+    const [{ default: react }, { default: tailwindcss }, { loadEnv }] = await Promise.all([
+      import("@vitejs/plugin-react"),
+      import("@tailwindcss/vite"),
+      import("vite"),
+    ]);
+    const viteEnv = loadEnv("development", process.cwd(), "");
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      configFile: false,
+      plugins: [react(), tailwindcss()],
+      define: {
+        "process.env.GEMINI_API_KEY": JSON.stringify(viteEnv.GEMINI_API_KEY),
+      },
+      resolve: {
+        alias: {
+          "@": process.cwd(),
+        },
+      },
+      server: {
+        middlewareMode: true,
+        hmr: process.env.DISABLE_HMR !== "true",
+      },
       appType: "spa",
     });
     app.use(vite.middlewares);

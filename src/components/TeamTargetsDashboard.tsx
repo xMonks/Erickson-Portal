@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { normalizeClientPartner, matchesClientPartner } from '../utils/clientPartner';
 import { normalizeProgramCategory } from '../utils/programCategory';
+import { logActivity } from '../utils/activityLogger';
 import {
   CORE_TEAM_MEMBERS,
   CoreTeamMember,
@@ -179,6 +180,13 @@ export default function TeamTargetsDashboard({
         },
         { merge: true }
       );
+      void logActivity({
+        actor: currentUser,
+        area: 'targets',
+        action: 'Updated add-ons seats',
+        summary: `Updated Add-ons (GRV & PV) manual seats to ${clamped}`,
+        details: { addonsActualSeats: clamped },
+      });
       setAddonsSavedToast(true);
       setTimeout(() => setAddonsSavedToast(false), 1800);
     } catch (err) {

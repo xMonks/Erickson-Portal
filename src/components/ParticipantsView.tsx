@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { collection, onSnapshot, query, orderBy, writeBatch, doc, updateDoc, setDoc, deleteDoc, getDoc } from 'firebase/firestore';
+import { collection, onSnapshot, query, orderBy, writeBatch, doc, updateDoc, setDoc, deleteDoc, getDoc, deleteField } from 'firebase/firestore';
 import { db } from '../firebase';
-import { Search, Filter, X, ChevronDown, ChevronUp, Download, Upload, Loader2, Mail, Phone, MapPin, Building2, Briefcase, GraduationCap, Linkedin, Plus, Send, Trash2, AlertCircle, CalendarPlus, Edit3, MessageCircle, Sparkles, Camera, ExternalLink, Image, Check } from 'lucide-react';
+import { Search, Filter, X, ChevronDown, ChevronUp, Download, Upload, Loader2, Mail, Phone, MapPin, Building2, Briefcase, GraduationCap, Linkedin, Plus, Send, Trash2, AlertCircle, CalendarPlus, Edit3, MessageCircle, Sparkles, Camera, ExternalLink, Image, Check, Pencil, Clock } from 'lucide-react';
 import Papa from 'papaparse';
 import * as XLSX from 'xlsx';
 import { motion, AnimatePresence } from 'motion/react';
@@ -10,6 +10,7 @@ import AIParticipantModal from './AIParticipantModal';
 import { normalizeClientPartner, matchesClientPartner } from '../utils/clientPartner';
 import { normalizeLeadSource, matchesLeadSource } from '../utils/leadSource';
 import { DEFAULT_PROGRAM_CATEGORY, PROGRAM_CATEGORY_OPTIONS, normalizeProgramCategory } from '../utils/programCategory';
+import { logActivity } from '../utils/activityLogger';
 
 // Types
 interface Participant {
@@ -32,6 +33,7 @@ interface Participant {
   cmm: string;
   tcc: string;
   tlc: string;
+  coachingHours?: number;
   clientPartner?: string;
   leadSource?: string;
   createdAt: string;
@@ -108,7 +110,48 @@ export default function ParticipantsView({ currentUser = 'admin' }: Participants
   const [isEditing, setIsEditing] = useState(false);
   const [isAddingNew, setIsAddingNew] = useState(false);
   const [editForm, setEditForm] = useState<Partial<Participant>>({});
+  const [coachingHoursInput, setCoachingHoursInput] = useState<string>('');
   const [isSaving, setIsSaving] = useState(false);
+
+  // Per-field inline editing inside Participant Card
+  type InlineFieldKey =
+    | 'name'
+    | 'role'
+    | 'email'
+    | 'phone'
+    | 'industry'
+    | 'city'
+    | 'fullAddress'
+    | 'gender'
+    | 'batchNumber'
+    | 'cmm'
+    | 'tcc'
+    | 'tlc'
+    | 'coachingHours'
+    | 'programCategory'
+    | 'coachingJourney'
+    | 'otherPrograms'
+    | 'clientPartner'
+    | 'leadSource'
+    | 'totalAmount'
+    | 'paymentReceived'
+    | 'paymentStatus';
+
+  const [editingField, setEditingField] = useState<InlineFieldKey | null>(null);
+  const [inlineVal, setInlineVal] = useState<string>('');
+  const [inlineSecondaryVal, setInlineSecondaryVal] = useState<string>('');
+  const [isSavingInline, setIsSavingInline] = useState(false);
+
+  const sanitizeNumericInput = (raw: string): string => {
+    const cleaned = raw.replace(/[^0-9.]/g, '');
+    const firstDot = cleaned.indexOf('.');
+    if (firstDot === -1) return cleaned;
+    return cleaned.slice(0, firstDot + 1) + cleaned.slice(firstDot + 1).replace(/\./g, '');
+  };
+
+  useEffect(() => {
+    setEditingField(null);
+  }, [selectedParticipant?.id]);
   const [isSendingEmail, setIsSendingEmail] = useState(false);
   const [isAddingToCalendar, setIsAddingToCalendar] = useState(false);
   const [showCalendarDropdown, setShowCalendarDropdown] = useState(false);
@@ -165,6 +208,14 @@ export default function ParticipantsView({ currentUser = 'admin' }: Participants
       const cleanUrl = photoInputVal.trim();
       const docRef = doc(db, 'participants', selectedParticipant.id);
       await updateDoc(docRef, { profilePicture: cleanUrl });
+      void logActivity({
+        actor: currentUser,
+        area: 'participants',
+        action: 'Updated participant photo',
+        summary: `Updated profile photo for ${selectedParticipant.firstName} ${selectedParticipant.lastName || ''}`.trim(),
+        targetId: selectedParticipant.id,
+        targetLabel: selectedParticipant.email,
+      });
       setSelectedParticipant(prev => prev ? { ...prev, profilePicture: cleanUrl } : null);
       setParticipants(prev => prev.map(p => p.id === selectedParticipant.id ? { ...p, profilePicture: cleanUrl } : p));
       setShowPhotoModal(false);
@@ -182,6 +233,14 @@ export default function ParticipantsView({ currentUser = 'admin' }: Participants
     try {
       const docRef = doc(db, 'participants', selectedParticipant.id);
       await updateDoc(docRef, { profilePicture: "" });
+      void logActivity({
+        actor: currentUser,
+        area: 'participants',
+        action: 'Removed participant photo',
+        summary: `Removed profile photo for ${selectedParticipant.firstName} ${selectedParticipant.lastName || ''}`.trim(),
+        targetId: selectedParticipant.id,
+        targetLabel: selectedParticipant.email,
+      });
       setSelectedParticipant(prev => prev ? { ...prev, profilePicture: "" } : null);
       setParticipants(prev => prev.map(p => p.id === selectedParticipant.id ? { ...p, profilePicture: "" } : p));
       setShowPhotoModal(false);
@@ -213,6 +272,14 @@ export default function ParticipantsView({ currentUser = 'admin' }: Participants
       }
       const docRef = doc(db, 'participants', selectedParticipant.id);
       await updateDoc(docRef, { linkedIn: cleanVal });
+      void logActivity({
+        actor: currentUser,
+        area: 'participants',
+        action: 'Updated participant LinkedIn',
+        summary: `Updated LinkedIn URL for ${selectedParticipant.firstName} ${selectedParticipant.lastName || ''}`.trim(),
+        targetId: selectedParticipant.id,
+        targetLabel: selectedParticipant.email,
+      });
       setSelectedParticipant(prev => prev ? { ...prev, linkedIn: cleanVal } : null);
       setParticipants(prev => prev.map(p => p.id === selectedParticipant.id ? { ...p, linkedIn: cleanVal } : p));
       setShowLinkedInModal(false);
@@ -230,6 +297,14 @@ export default function ParticipantsView({ currentUser = 'admin' }: Participants
     try {
       const docRef = doc(db, 'participants', selectedParticipant.id);
       await updateDoc(docRef, { linkedIn: "" });
+      void logActivity({
+        actor: currentUser,
+        area: 'participants',
+        action: 'Removed participant LinkedIn',
+        summary: `Removed LinkedIn URL for ${selectedParticipant.firstName} ${selectedParticipant.lastName || ''}`.trim(),
+        targetId: selectedParticipant.id,
+        targetLabel: selectedParticipant.email,
+      });
       setSelectedParticipant(prev => prev ? { ...prev, linkedIn: "" } : null);
       setParticipants(prev => prev.map(p => p.id === selectedParticipant.id ? { ...p, linkedIn: "" } : p));
       setShowLinkedInModal(false);
@@ -248,7 +323,7 @@ export default function ParticipantsView({ currentUser = 'admin' }: Participants
   const [bulkEditForm, setBulkEditForm] = useState<Partial<Participant>>({});
 
   const isAdmin = currentUser === 'admin' || currentUser === 'marketing@xmonks.com';
-  const isGlobalUser = isAdmin || currentUser === 'Sheena' || currentUser === 'Vikram';
+  const isGlobalUser = isAdmin || currentUser === 'Sheena' || currentUser === 'sheena' || currentUser === 'Vikram';
 
   // Import Config State
   const [pendingImportFile, setPendingImportFile] = useState<File | null>(null);
@@ -318,11 +393,14 @@ export default function ParticipantsView({ currentUser = 'admin' }: Participants
 
   const handleAddNewClick = () => {
     setSelectedParticipant(null);
+    setEditingField(null);
     setEditForm({ programCategory: DEFAULT_PROGRAM_CATEGORY });
+    setCoachingHoursInput('');
     setIsAddingNew(true);
   };
 
   const handleEditClick = () => {
+    setEditingField(null);
     setEditForm(
       selectedParticipant
         ? {
@@ -331,7 +409,156 @@ export default function ParticipantsView({ currentUser = 'admin' }: Participants
           }
         : { programCategory: DEFAULT_PROGRAM_CATEGORY }
     );
+    setCoachingHoursInput(
+      selectedParticipant && typeof selectedParticipant.coachingHours === 'number'
+        ? String(selectedParticipant.coachingHours)
+        : ''
+    );
     setIsEditing(true);
+  };
+
+  const startInlineEdit = (field: InlineFieldKey) => {
+    if (!selectedParticipant) return;
+    setInlineSecondaryVal('');
+    switch (field) {
+      case 'name':
+        setInlineVal(selectedParticipant.firstName || '');
+        setInlineSecondaryVal(selectedParticipant.lastName || '');
+        break;
+      case 'role':
+        setInlineVal(selectedParticipant.designation || '');
+        setInlineSecondaryVal(selectedParticipant.company || '');
+        break;
+      case 'email':
+        setInlineVal(selectedParticipant.email || '');
+        break;
+      case 'phone':
+        setInlineVal(selectedParticipant.countryCode || '');
+        setInlineSecondaryVal(selectedParticipant.phone || '');
+        break;
+      case 'coachingHours':
+        setInlineVal(typeof selectedParticipant.coachingHours === 'number' ? String(selectedParticipant.coachingHours) : '');
+        break;
+      case 'programCategory':
+        setInlineVal(normalizeProgramCategory(selectedParticipant.programCategory));
+        break;
+      case 'totalAmount':
+        setInlineVal(selectedParticipant.totalAmount !== undefined ? String(selectedParticipant.totalAmount) : '');
+        break;
+      case 'paymentReceived':
+        setInlineVal(selectedParticipant.paymentReceived !== undefined ? String(selectedParticipant.paymentReceived) : '');
+        break;
+      default:
+        setInlineVal(String((selectedParticipant as Record<string, any>)[field] || ''));
+        break;
+    }
+    setEditingField(field);
+  };
+
+  const handleSaveInlineField = async (field: InlineFieldKey) => {
+    if (!selectedParticipant || isSavingInline) return;
+
+    const firestorePatch: Record<string, any> = { updatedAt: new Date().toISOString() };
+    const statePatch: Partial<Participant> = {};
+    const trimmed = inlineVal.trim();
+    const trimmedSecondary = inlineSecondaryVal.trim();
+
+    if (field === 'name') {
+      if (!trimmed) {
+        alert('First Name is required.');
+        return;
+      }
+      firestorePatch.firstName = trimmed;
+      firestorePatch.lastName = trimmedSecondary;
+      statePatch.firstName = trimmed;
+      statePatch.lastName = trimmedSecondary;
+    } else if (field === 'role') {
+      firestorePatch.designation = trimmed;
+      firestorePatch.company = trimmedSecondary;
+      statePatch.designation = trimmed;
+      statePatch.company = trimmedSecondary;
+    } else if (field === 'email') {
+      if (!trimmed) {
+        alert('Email is required.');
+        return;
+      }
+      firestorePatch.email = trimmed;
+      statePatch.email = trimmed;
+    } else if (field === 'phone') {
+      firestorePatch.countryCode = trimmed;
+      firestorePatch.phone = trimmedSecondary;
+      statePatch.countryCode = trimmed;
+      statePatch.phone = trimmedSecondary;
+    } else if (field === 'coachingHours') {
+      if (trimmed === '') {
+        firestorePatch.coachingHours = deleteField();
+        statePatch.coachingHours = undefined;
+      } else {
+        const num = Number(trimmed);
+        if (!/^\d+(\.\d+)?$/.test(trimmed) || !Number.isFinite(num) || num < 0) {
+          alert('Coaching Hours only accepts valid non-negative numbers.');
+          return;
+        }
+        firestorePatch.coachingHours = num;
+        statePatch.coachingHours = num;
+      }
+    } else if (field === 'totalAmount') {
+      const num = trimmed === '' ? 0 : Number(trimmed);
+      if (!Number.isFinite(num) || num < 0) {
+        alert('Total Amount must be a valid non-negative number.');
+        return;
+      }
+      const remaining = num - (selectedParticipant.paymentReceived || 0);
+      firestorePatch.totalAmount = num;
+      firestorePatch.remainingAmount = remaining;
+      statePatch.totalAmount = num;
+      statePatch.remainingAmount = remaining;
+    } else if (field === 'paymentReceived') {
+      const num = trimmed === '' ? 0 : Number(trimmed);
+      if (!Number.isFinite(num) || num < 0) {
+        alert('Payment Received must be a valid non-negative number.');
+        return;
+      }
+      const remaining = (selectedParticipant.totalAmount || 0) - num;
+      firestorePatch.paymentReceived = num;
+      firestorePatch.remainingAmount = remaining;
+      statePatch.paymentReceived = num;
+      statePatch.remainingAmount = remaining;
+    } else if (field === 'programCategory') {
+      const normalizedCat = normalizeProgramCategory(trimmed);
+      firestorePatch.programCategory = normalizedCat;
+      statePatch.programCategory = normalizedCat;
+    } else if (field === 'leadSource') {
+      const normalizedSource = trimmed ? normalizeLeadSource(trimmed) : '';
+      firestorePatch.leadSource = normalizedSource;
+      statePatch.leadSource = normalizedSource;
+    } else {
+      firestorePatch[field] = trimmed;
+      (statePatch as Record<string, any>)[field] = trimmed;
+    }
+
+    setIsSavingInline(true);
+    try {
+      await updateDoc(doc(db, 'participants', selectedParticipant.id), firestorePatch);
+      const updatedParticipant = { ...selectedParticipant, ...statePatch } as Participant;
+      setSelectedParticipant(updatedParticipant);
+      setParticipants(prev => prev.map(p => (p.id === selectedParticipant.id ? updatedParticipant : p)));
+      void logActivity({
+        actor: currentUser,
+        area: 'participants',
+        action: 'Updated participant field',
+        summary: `Updated ${field} for ${updatedParticipant.firstName} ${updatedParticipant.lastName || ''}`.trim(),
+        targetId: selectedParticipant.id,
+        targetLabel: updatedParticipant.email,
+        details: { field },
+      });
+      setEditingField(null);
+    } catch (err: any) {
+      console.error('Error updating participant field:', err);
+      alert('Failed to save changes.');
+    } finally {
+      setIsSavingInline(false);
+    }
   };
 
   const handleCancelEdit = () => {
@@ -347,6 +574,14 @@ export default function ParticipantsView({ currentUser = 'admin' }: Participants
     setIsDeleting(true);
     try {
       await deleteDoc(doc(db, 'participants', selectedParticipant.id));
+      void logActivity({
+        actor: currentUser,
+        area: 'participants',
+        action: 'Deleted participant',
+        summary: `Deleted ${selectedParticipant.firstName} ${selectedParticipant.lastName || ''}`.trim() + (selectedParticipant.batchNumber ? ` (Batch ${selectedParticipant.batchNumber})` : ''),
+        targetId: selectedParticipant.id,
+        targetLabel: selectedParticipant.email,
+      });
       setSelectedParticipant(null);
       setShowDeleteConfirm(false);
     } catch (error) {
@@ -392,6 +627,15 @@ export default function ParticipantsView({ currentUser = 'admin' }: Participants
 
       if (response.ok) {
         setEmailStatus({ type: 'success', message: 'Welcome email sent successfully!' });
+        void logActivity({
+          actor: currentUser,
+          area: 'email',
+          action: 'Sent welcome email',
+          summary: `Sent welcome email to ${selectedParticipant.firstName} ${selectedParticipant.lastName || ''}`.trim() + ` (${selectedParticipant.email})`,
+          targetId: selectedParticipant.id,
+          targetLabel: selectedParticipant.email,
+          details: { sender: selectedSender },
+        });
       } else {
         setEmailStatus({ type: 'error', message: data.error || 'Failed to send email.' });
       }
@@ -448,6 +692,15 @@ export default function ParticipantsView({ currentUser = 'admin' }: Participants
 
       if (response.ok) {
         setEmailStatus({ type: 'success', message: 'Added to calendar successfully!' });
+        void logActivity({
+          actor: currentUser,
+          area: 'participants',
+          action: 'Added participant to calendar',
+          summary: `Added ${selectedParticipant.firstName} ${selectedParticipant.lastName || ''}`.trim() + ` (${selectedParticipant.email}) to Calendar #${linkNumber}`,
+          targetId: selectedParticipant.id,
+          targetLabel: selectedParticipant.email,
+          details: { calendar: linkNumber },
+        });
       } else {
         setEmailStatus({ type: 'error', message: data.error || 'Failed to add to calendar.' });
       }
@@ -474,8 +727,11 @@ export default function ParticipantsView({ currentUser = 'admin' }: Participants
     try {
       if (isAddingNew) {
         const docRef = doc(collection(db, 'participants'));
+        const trimmedHours = coachingHoursInput.trim();
+        const parsedHours = trimmedHours && /^\d+(\.\d+)?$/.test(trimmedHours) ? Number(trimmedHours) : undefined;
         const newParticipant = {
           ...editForm,
+          ...(parsedHours !== undefined ? { coachingHours: parsedHours } : {}),
           programCategory: normalizeProgramCategory(editForm.programCategory),
           remainingAmount: (editForm.totalAmount || 0) - (editForm.paymentReceived || 0),
           createdAt: new Date().toISOString()
@@ -489,24 +745,59 @@ export default function ParticipantsView({ currentUser = 'admin' }: Participants
         });
         
         await setDoc(docRef, newParticipant);
+        void logActivity({
+          actor: currentUser,
+          area: 'participants',
+          action: 'Added participant',
+          summary: `Added ${newParticipant.firstName} ${newParticipant.lastName || ''}`.trim() + (newParticipant.batchNumber ? ` to Batch ${newParticipant.batchNumber}` : ''),
+          targetId: docRef.id,
+          targetLabel: newParticipant.email,
+        });
         setIsAddingNew(false);
       } else if (selectedParticipant) {
         const docRef = doc(db, 'participants', selectedParticipant.id);
-        const updatedData = {
+        const trimmedHours = coachingHoursInput.trim();
+        const parsedHours = trimmedHours && /^\d+(\.\d+)?$/.test(trimmedHours) ? Number(trimmedHours) : undefined;
+        const updatedData: Record<string, any> = {
           ...editForm,
+          coachingHours: parsedHours,
           programCategory: normalizeProgramCategory(editForm.programCategory),
           remainingAmount: (editForm.totalAmount || 0) - (editForm.paymentReceived || 0)
         };
         
-        // Remove undefined fields
+        // Remove undefined fields from local state object, and clear coachingHours in Firestore if emptied
+        const firestorePayload: Record<string, any> = {};
         Object.keys(updatedData).forEach(key => {
-          if ((updatedData as Record<string, any>)[key] === undefined) {
-            delete (updatedData as Record<string, any>)[key];
+          if (updatedData[key] === undefined) {
+            delete updatedData[key];
+            if (key === 'coachingHours' && selectedParticipant.coachingHours !== undefined) {
+              firestorePayload.coachingHours = deleteField();
+            }
+          } else {
+            firestorePayload[key] = updatedData[key];
           }
         });
 
-        await updateDoc(docRef, updatedData);
-        setSelectedParticipant({ ...selectedParticipant, ...updatedData } as Participant);
+        const changedKeys = Object.keys(updatedData).filter((k) => {
+          if (k === 'id' || k === 'createdAt' || k === 'updatedAt') return false;
+          return updatedData[k] !== (selectedParticipant as Record<string, any>)[k];
+        });
+        if (updatedData.coachingHours === undefined && selectedParticipant.coachingHours !== undefined && !changedKeys.includes('coachingHours')) {
+          changedKeys.push('coachingHours');
+        }
+
+        await updateDoc(docRef, firestorePayload);
+        void logActivity({
+          actor: currentUser,
+          area: 'participants',
+          action: 'Updated participant',
+          summary: `Updated ${updatedData.firstName || selectedParticipant.firstName} ${updatedData.lastName || selectedParticipant.lastName || ''}`.trim() + (changedKeys.length > 0 ? ` (${changedKeys.slice(0, 5).join(', ')}${changedKeys.length > 5 ? '...' : ''})` : ''),
+          targetId: selectedParticipant.id,
+          targetLabel: updatedData.email || selectedParticipant.email,
+        });
+        const nextParticipant = { ...selectedParticipant, ...updatedData } as Participant;
+        if (parsedHours === undefined) delete nextParticipant.coachingHours;
+        setSelectedParticipant(nextParticipant);
         setIsEditing(false);
       }
     } catch (error) {
@@ -520,7 +811,7 @@ export default function ParticipantsView({ currentUser = 'admin' }: Participants
   const handleBulkEditSubmit = async () => {
     // Filter out empty string values to only update fields the user filled in
     const fieldsToUpdate = Object.fromEntries(
-      Object.entries(bulkEditForm).filter(([_, v]) => v !== '')
+      Object.entries(bulkEditForm).filter(([_, v]) => v !== '' && v !== undefined)
     );
 
     if (Object.keys(fieldsToUpdate).length === 0) {
@@ -543,6 +834,13 @@ export default function ParticipantsView({ currentUser = 'admin' }: Participants
         
         await batch.commit();
       }
+      void logActivity({
+        actor: currentUser,
+        area: 'participants',
+        action: 'Bulk updated participants',
+        summary: `Bulk updated ${selectedIds.length} participant(s) (${Object.keys(fieldsToUpdate).join(', ')})`,
+        details: { count: selectedIds.length, fields: Object.keys(fieldsToUpdate).join(', ') },
+      });
       setIsBulkEditing(false);
       setBulkEditForm({});
       setSelectedIds([]);
@@ -610,6 +908,13 @@ export default function ParticipantsView({ currentUser = 'admin' }: Participants
     }
 
     setIsBulkAddingToCalendar(false);
+    void logActivity({
+      actor: currentUser,
+      area: 'participants',
+      action: 'Bulk calendar sync',
+      summary: `Synced ${selectedParticipants.length} participant(s) to Calendar #${calendarNum} (${successCount} succeeded, ${failCount} failed)`,
+      details: { calendar: calendarNum, succeeded: successCount, failed: failCount },
+    });
     setEmailStatus({ 
       type: failCount === 0 ? 'success' : 'error', 
       message: `Bulk calendar sync complete: ${successCount} succeeded, ${failCount} failed.` 
@@ -637,6 +942,13 @@ export default function ParticipantsView({ currentUser = 'admin' }: Participants
         
         await batch.commit();
       }
+      void logActivity({
+        actor: currentUser,
+        area: 'participants',
+        action: 'Bulk deleted participants',
+        summary: `Bulk deleted ${selectedIds.length} participant(s)`,
+        details: { count: selectedIds.length },
+      });
       setShowBulkDeleteConfirm(false);
       setSelectedIds([]);
     } catch (err) {
@@ -877,6 +1189,7 @@ export default function ParticipantsView({ currentUser = 'admin' }: Participants
       'CMM': p.cmm,
       'TCC': p.tcc,
       'TLC': p.tlc,
+      'Coaching Hours': p.coachingHours ?? '',
       'Client Partner': p.clientPartner || '',
       'Lead Source': p.leadSource || '',
       'Profile Picture URL': p.profilePicture || '',
@@ -897,7 +1210,7 @@ export default function ParticipantsView({ currentUser = 'admin' }: Participants
       'First Name', 'Last Name', 'Email', 'Country Code', 'Phone', 
       'Company', 'Designation', 'Gender', 'Batch Number', 'Program Category', 'City', 
       'Industry', 'LinkedIn', 'Coaching Journey', 'Any other program done from us?', 
-      'CMM', 'TCC', 'TLC', 'Client Partner', 'Lead Source', 'Profile Picture URL',
+      'CMM', 'TCC', 'TLC', 'Coaching Hours', 'Client Partner', 'Lead Source', 'Profile Picture URL',
       'Full Address', 'Total Amount', 'Payment Received', 'Remaining Amount', 'Payment Status'
     ];
     
@@ -922,6 +1235,7 @@ export default function ParticipantsView({ currentUser = 'admin' }: Participants
         'CMM': 'Current',
         'TCC': 'No',
         'TLC': 'Yes',
+        'Coaching Hours': 30,
         'Client Partner': 'Aakib',
         'Lead Source': 'Website',
         'Profile Picture URL': 'https://example.com/photo.jpg',
@@ -1023,6 +1337,7 @@ export default function ParticipantsView({ currentUser = 'admin' }: Participants
                 setIfValid('cmm', rec['CMM']);
                 setIfValid('tcc', rec['TCC']);
                 setIfValid('tlc', rec['TLC']);
+                setIfValidNum('coachingHours', rec['Coaching Hours']);
                 setIfValid('clientPartner', rec['Client Partner']);
                 setIfValid('leadSource', rec['Lead Source']);
                 if (data.leadSource) data.leadSource = normalizeLeadSource(data.leadSource);
@@ -1100,6 +1415,15 @@ export default function ParticipantsView({ currentUser = 'admin' }: Participants
             updated: updatedCount,
             failed: failedCount,
             errors: errorMessages
+          });
+
+          void logActivity({
+            actor: currentUser,
+            area: 'participants',
+            action: 'Imported participants CSV',
+            summary: `CSV import finished: ${createdCount} created, ${updatedCount} updated, ${failedCount} failed (out of ${records.length})`,
+            targetLabel: pendingImportFile.name,
+            details: { total: records.length, created: createdCount, updated: updatedCount, failed: failedCount },
           });
           
         } catch (err) {
@@ -1802,16 +2126,135 @@ export default function ParticipantsView({ currentUser = 'admin' }: Participants
                       </button>
                     </div>
                   )}
-                  <div>
-                    <h2 className="text-xl sm:text-2xl font-bold text-gray-900">
-                      {isAddingNew ? 'New Participant' : isEditing ? 'Edit Participant' : `${selectedParticipant?.firstName} ${selectedParticipant?.lastName}`}
-                    </h2>
+                  <div className="min-w-0">
+                    {!isEditing && !isAddingNew && selectedParticipant && editingField === 'name' ? (
+                      <div className="flex flex-wrap items-center gap-2">
+                        <input
+                          type="text"
+                          autoFocus
+                          value={inlineVal}
+                          onChange={(e) => setInlineVal(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') { e.preventDefault(); handleSaveInlineField('name'); }
+                            if (e.key === 'Escape') setEditingField(null);
+                          }}
+                          placeholder="First Name"
+                          className="px-2.5 py-1 text-base font-bold text-gray-900 bg-white border border-blue-400 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/20 w-36"
+                        />
+                        <input
+                          type="text"
+                          value={inlineSecondaryVal}
+                          onChange={(e) => setInlineSecondaryVal(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') { e.preventDefault(); handleSaveInlineField('name'); }
+                            if (e.key === 'Escape') setEditingField(null);
+                          }}
+                          placeholder="Last Name"
+                          className="px-2.5 py-1 text-base font-bold text-gray-900 bg-white border border-blue-400 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/20 w-36"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => handleSaveInlineField('name')}
+                          disabled={isSavingInline}
+                          className="p-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg cursor-pointer disabled:opacity-50"
+                          title="Save Name"
+                        >
+                          {isSavingInline ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setEditingField(null)}
+                          className="p-1.5 bg-white border border-gray-200 hover:bg-gray-100 text-gray-600 rounded-lg cursor-pointer"
+                          title="Cancel"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="flex items-center gap-2">
+                        <h2 className="text-xl sm:text-2xl font-bold text-gray-900">
+                          {isAddingNew ? 'New Participant' : isEditing ? 'Edit Participant' : `${selectedParticipant?.firstName} ${selectedParticipant?.lastName}`}
+                        </h2>
+                        {!isEditing && !isAddingNew && selectedParticipant && (
+                          <button
+                            type="button"
+                            onClick={() => startInlineEdit('name')}
+                            className="p-1.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors cursor-pointer"
+                            title="Edit Name"
+                            aria-label="Edit Name"
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    )}
                     {!isEditing && !isAddingNew && selectedParticipant && (
                       <>
-                        <p className="text-gray-500 mt-1 font-medium flex items-center gap-2 text-xs sm:text-sm">
-                          <Briefcase className="w-4 h-4 text-gray-400 shrink-0" />
-                          <span>{selectedParticipant.designation} {selectedParticipant.company ? `at ${selectedParticipant.company}` : ''}</span>
-                        </p>
+                        {editingField === 'role' ? (
+                          <div className="flex flex-wrap items-center gap-2 mt-1.5">
+                            <input
+                              type="text"
+                              autoFocus
+                              value={inlineVal}
+                              onChange={(e) => setInlineVal(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') { e.preventDefault(); handleSaveInlineField('role'); }
+                                if (e.key === 'Escape') setEditingField(null);
+                              }}
+                              placeholder="Designation"
+                              className="px-2.5 py-1 text-xs font-medium text-gray-900 bg-white border border-blue-400 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/20 w-40"
+                            />
+                            <span className="text-xs text-gray-400">at</span>
+                            <input
+                              type="text"
+                              value={inlineSecondaryVal}
+                              onChange={(e) => setInlineSecondaryVal(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') { e.preventDefault(); handleSaveInlineField('role'); }
+                                if (e.key === 'Escape') setEditingField(null);
+                              }}
+                              placeholder="Company"
+                              className="px-2.5 py-1 text-xs font-medium text-gray-900 bg-white border border-blue-400 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/20 w-40"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => handleSaveInlineField('role')}
+                              disabled={isSavingInline}
+                              className="p-1 bg-blue-600 hover:bg-blue-700 text-white rounded-md cursor-pointer disabled:opacity-50"
+                              title="Save Role"
+                            >
+                              {isSavingInline ? <Loader2 className="w-3 h-3 animate-spin" /> : <Check className="w-3 h-3" />}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setEditingField(null)}
+                              className="p-1 bg-white border border-gray-200 hover:bg-gray-100 text-gray-600 rounded-md cursor-pointer"
+                              title="Cancel"
+                            >
+                              <X className="w-3 h-3" />
+                            </button>
+                          </div>
+                        ) : (
+                          <div className="flex items-center gap-1.5 mt-1">
+                            <p className="text-gray-500 font-medium flex items-center gap-2 text-xs sm:text-sm">
+                              <Briefcase className="w-4 h-4 text-gray-400 shrink-0" />
+                              <span>
+                                {selectedParticipant.designation || selectedParticipant.company
+                                  ? `${selectedParticipant.designation || ''}${selectedParticipant.designation && selectedParticipant.company ? ' at ' : ''}${selectedParticipant.company || ''}`
+                                  : 'Add designation & company'}
+                              </span>
+                            </p>
+                            <button
+                              type="button"
+                              onClick={() => startInlineEdit('role')}
+                              className="p-1 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-md transition-colors cursor-pointer"
+                              title="Edit Designation & Company"
+                              aria-label="Edit Designation and Company"
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        )}
 
                         {/* LinkedIn ID & Quick Photo buttons right in header */}
                         <div className="flex flex-wrap items-center gap-2 mt-2.5">
@@ -2111,7 +2554,7 @@ export default function ParticipantsView({ currentUser = 'admin' }: Participants
                     
                     <div className="pt-4 border-t border-gray-100">
                       <h3 className="text-sm font-semibold text-gray-900 mb-4">Program Details</h3>
-                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+                      <div className="grid grid-cols-2 sm:grid-cols-5 gap-4">
                         <div>
                           <label className="block text-xs font-medium text-gray-700 mb-1">Batch Number</label>
                           <input type="text" value={editForm.batchNumber || ''} onChange={e => setEditForm({...editForm, batchNumber: e.target.value})} className="w-full px-3 py-2 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500" />
@@ -2132,6 +2575,17 @@ export default function ParticipantsView({ currentUser = 'admin' }: Participants
                         <div>
                           <label className="block text-xs font-medium text-gray-700 mb-1">TLC</label>
                           <input type="text" value={editForm.tlc || ''} onChange={e => setEditForm({...editForm, tlc: e.target.value})} className="w-full px-3 py-2 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500" />
+                        </div>
+                        <div>
+                          <label className="block text-xs font-medium text-gray-700 mb-1">Coaching Hours</label>
+                          <input
+                            type="text"
+                            inputMode="decimal"
+                            placeholder="e.g. 24"
+                            value={coachingHoursInput}
+                            onChange={e => setCoachingHoursInput(sanitizeNumericInput(e.target.value))}
+                            className="w-full px-3 py-2 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                          />
                         </div>
                       </div>
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-4">
@@ -2194,46 +2648,132 @@ export default function ParticipantsView({ currentUser = 'admin' }: Participants
                     <h3 className="text-sm font-semibold text-gray-900 uppercase tracking-wider">Contact Info</h3>
                     <div className="space-y-3">
                       <div className="flex items-start gap-3 text-gray-600">
-                        <Mail className="w-5 h-5 text-gray-400 mt-0.5" />
-                        <div>
-                          <p className="text-sm font-medium text-gray-900">Email</p>
-                          <a href={`mailto:${selectedParticipant.email}`} className="text-sm text-blue-600 hover:underline break-all">
-                            {selectedParticipant.email}
-                          </a>
+                        <Mail className="w-5 h-5 text-gray-400 mt-0.5 shrink-0" />
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center justify-between gap-2">
+                            <p className="text-sm font-medium text-gray-900">Email</p>
+                            {editingField !== 'email' && (
+                              <button
+                                type="button"
+                                onClick={() => startInlineEdit('email')}
+                                className="p-1 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-md transition-colors cursor-pointer"
+                                title="Edit Email"
+                                aria-label="Edit Email"
+                              >
+                                <Pencil className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
+                          {editingField === 'email' ? (
+                            <div className="flex items-center gap-1.5 mt-1">
+                              <input
+                                type="email"
+                                autoFocus
+                                value={inlineVal}
+                                onChange={(e) => setInlineVal(e.target.value)}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') { e.preventDefault(); handleSaveInlineField('email'); }
+                                  if (e.key === 'Escape') setEditingField(null);
+                                }}
+                                className="flex-1 min-w-0 px-2.5 py-1 text-sm bg-white border border-blue-400 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+                              />
+                              <button type="button" onClick={() => handleSaveInlineField('email')} disabled={isSavingInline} className="p-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg cursor-pointer disabled:opacity-50" title="Save Email">
+                                {isSavingInline ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
+                              </button>
+                              <button type="button" onClick={() => setEditingField(null)} className="p-1.5 bg-white border border-gray-200 hover:bg-gray-100 text-gray-600 rounded-lg cursor-pointer" title="Cancel">
+                                <X className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          ) : (
+                            <div className="flex items-center gap-1.5">
+                              <a href={`mailto:${selectedParticipant.email}`} className="text-sm text-blue-600 hover:underline break-all">
+                                {selectedParticipant.email}
+                              </a>
+                            </div>
+                          )}
                         </div>
                       </div>
                       <div className="flex items-start gap-3 text-gray-600">
-                        <Phone className="w-5 h-5 text-gray-400 mt-0.5" />
-                        <div className="flex-1">
-                          <p className="text-sm font-medium text-gray-900">Phone</p>
-                          <div className="flex items-center justify-between">
-                            <span className="text-sm">+{selectedParticipant.countryCode} {selectedParticipant.phone}</span>
-                            {selectedParticipant.phone && (
-                              <a 
-                                href={`https://api.whatsapp.com/send?phone=91${selectedParticipant.phone.replace(/\D/g, '')}`} 
-                                target="_blank" 
-                                rel="noopener noreferrer"
-                                className="flex items-center gap-1.5 px-3 py-1 bg-emerald-50 text-emerald-600 hover:bg-emerald-100 rounded-lg text-xs font-medium transition-colors"
+                        <Phone className="w-5 h-5 text-gray-400 mt-0.5 shrink-0" />
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center justify-between gap-2">
+                            <p className="text-sm font-medium text-gray-900">Phone</p>
+                            {editingField !== 'phone' && (
+                              <button
+                                type="button"
+                                onClick={() => startInlineEdit('phone')}
+                                className="p-1 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-md transition-colors cursor-pointer"
+                                title="Edit Phone"
+                                aria-label="Edit Phone"
                               >
-                                <MessageCircle className="w-3.5 h-3.5" />
-                                WhatsApp
-                              </a>
+                                <Pencil className="w-3.5 h-3.5" />
+                              </button>
                             )}
                           </div>
+                          {editingField === 'phone' ? (
+                            <div className="flex items-center gap-1.5 mt-1">
+                              <input
+                                type="text"
+                                value={inlineVal}
+                                onChange={(e) => setInlineVal(e.target.value)}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') { e.preventDefault(); handleSaveInlineField('phone'); }
+                                  if (e.key === 'Escape') setEditingField(null);
+                                }}
+                                placeholder="91"
+                                className="w-16 px-2 py-1 text-sm bg-white border border-blue-400 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+                              />
+                              <input
+                                type="text"
+                                autoFocus
+                                value={inlineSecondaryVal}
+                                onChange={(e) => setInlineSecondaryVal(e.target.value)}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') { e.preventDefault(); handleSaveInlineField('phone'); }
+                                  if (e.key === 'Escape') setEditingField(null);
+                                }}
+                                placeholder="Phone number"
+                                className="flex-1 min-w-0 px-2.5 py-1 text-sm bg-white border border-blue-400 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+                              />
+                              <button type="button" onClick={() => handleSaveInlineField('phone')} disabled={isSavingInline} className="p-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg cursor-pointer disabled:opacity-50" title="Save Phone">
+                                {isSavingInline ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
+                              </button>
+                              <button type="button" onClick={() => setEditingField(null)} className="p-1.5 bg-white border border-gray-200 hover:bg-gray-100 text-gray-600 rounded-lg cursor-pointer" title="Cancel">
+                                <X className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          ) : (
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-sm">+{selectedParticipant.countryCode} {selectedParticipant.phone}</span>
+                              {selectedParticipant.phone && (
+                                <a 
+                                  href={`https://api.whatsapp.com/send?phone=91${selectedParticipant.phone.replace(/\D/g, '')}`} 
+                                  target="_blank" 
+                                  rel="noopener noreferrer"
+                                  className="flex items-center gap-1.5 px-3 py-1 bg-emerald-50 text-emerald-600 hover:bg-emerald-100 rounded-lg text-xs font-medium transition-colors"
+                                >
+                                  <MessageCircle className="w-3.5 h-3.5" />
+                                  WhatsApp
+                                </a>
+                              )}
+                            </div>
+                          )}
                         </div>
                       </div>
                       {/* LinkedIn row (Always visible!) */}
                       <div className="flex items-start gap-3 text-gray-600">
-                        <Linkedin className="w-5 h-5 text-sky-600 mt-0.5" />
-                        <div className="flex-1">
+                        <Linkedin className="w-5 h-5 text-sky-600 mt-0.5 shrink-0" />
+                        <div className="flex-1 min-w-0">
                           <div className="flex items-center justify-between">
                             <p className="text-sm font-medium text-gray-900">LinkedIn Profile</p>
                             <button
                               type="button"
                               onClick={handleOpenLinkedInModal}
-                              className="text-xs text-sky-600 hover:text-sky-800 hover:underline font-semibold cursor-pointer"
+                              className="inline-flex items-center gap-1 text-xs text-sky-600 hover:text-sky-800 hover:underline font-semibold cursor-pointer"
+                              title="Edit LinkedIn Profile"
                             >
-                              {selectedParticipant.linkedIn ? 'Edit ID' : '+ Add ID'}
+                              <span>{selectedParticipant.linkedIn ? 'Edit ID' : '+ Add ID'}</span>
+                              <Pencil className="w-3 h-3" />
                             </button>
                           </div>
                           {selectedParticipant.linkedIn ? (
@@ -2260,16 +2800,18 @@ export default function ParticipantsView({ currentUser = 'admin' }: Participants
 
                       {/* Photo URL row (Always visible!) */}
                       <div className="flex items-start gap-3 text-gray-600">
-                        <Camera className="w-5 h-5 text-blue-600 mt-0.5" />
-                        <div className="flex-1">
+                        <Camera className="w-5 h-5 text-blue-600 mt-0.5 shrink-0" />
+                        <div className="flex-1 min-w-0">
                           <div className="flex items-center justify-between">
                             <p className="text-sm font-medium text-gray-900">Profile Photo</p>
                             <button
                               type="button"
                               onClick={handleOpenPhotoModal}
-                              className="text-xs text-blue-600 hover:text-blue-800 hover:underline font-semibold cursor-pointer"
+                              className="inline-flex items-center gap-1 text-xs text-blue-600 hover:text-blue-800 hover:underline font-semibold cursor-pointer"
+                              title="Edit Profile Photo"
                             >
-                              {selectedParticipant.profilePicture ? 'Change Photo' : '+ Add Photo'}
+                              <span>{selectedParticipant.profilePicture ? 'Change Photo' : '+ Add Photo'}</span>
+                              <Pencil className="w-3 h-3" />
                             </button>
                           </div>
                           {selectedParticipant.profilePicture ? (
@@ -2305,35 +2847,180 @@ export default function ParticipantsView({ currentUser = 'admin' }: Participants
                     <h3 className="text-sm font-semibold text-gray-900 uppercase tracking-wider">Professional Details</h3>
                     <div className="space-y-3">
                       <div className="flex items-start gap-3 text-gray-600">
-                        <Building2 className="w-5 h-5 text-gray-400 mt-0.5" />
-                        <div>
-                          <p className="text-sm font-medium text-gray-900">Industry</p>
-                          <p className="text-sm">{selectedParticipant.industry || 'Not specified'}</p>
+                        <Building2 className="w-5 h-5 text-gray-400 mt-0.5 shrink-0" />
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center justify-between gap-2">
+                            <p className="text-sm font-medium text-gray-900">Industry</p>
+                            {editingField !== 'industry' && (
+                              <button
+                                type="button"
+                                onClick={() => startInlineEdit('industry')}
+                                className="p-1 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-md transition-colors cursor-pointer"
+                                title="Edit Industry"
+                                aria-label="Edit Industry"
+                              >
+                                <Pencil className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
+                          {editingField === 'industry' ? (
+                            <div className="flex items-center gap-1.5 mt-1">
+                              <input
+                                type="text"
+                                autoFocus
+                                value={inlineVal}
+                                onChange={(e) => setInlineVal(e.target.value)}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') { e.preventDefault(); handleSaveInlineField('industry'); }
+                                  if (e.key === 'Escape') setEditingField(null);
+                                }}
+                                className="flex-1 min-w-0 px-2.5 py-1 text-sm bg-white border border-blue-400 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+                              />
+                              <button type="button" onClick={() => handleSaveInlineField('industry')} disabled={isSavingInline} className="p-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg cursor-pointer disabled:opacity-50" title="Save Industry">
+                                {isSavingInline ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
+                              </button>
+                              <button type="button" onClick={() => setEditingField(null)} className="p-1.5 bg-white border border-gray-200 hover:bg-gray-100 text-gray-600 rounded-lg cursor-pointer" title="Cancel">
+                                <X className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          ) : (
+                            <p className="text-sm">{selectedParticipant.industry || 'Not specified'}</p>
+                          )}
                         </div>
                       </div>
                       <div className="flex items-start gap-3 text-gray-600">
-                        <MapPin className="w-5 h-5 text-gray-400 mt-0.5" />
-                        <div>
-                          <p className="text-sm font-medium text-gray-900">City</p>
-                          <p className="text-sm">{selectedParticipant.city || 'Not specified'}</p>
+                        <MapPin className="w-5 h-5 text-gray-400 mt-0.5 shrink-0" />
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center justify-between gap-2">
+                            <p className="text-sm font-medium text-gray-900">City</p>
+                            {editingField !== 'city' && (
+                              <button
+                                type="button"
+                                onClick={() => startInlineEdit('city')}
+                                className="p-1 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-md transition-colors cursor-pointer"
+                                title="Edit City"
+                                aria-label="Edit City"
+                              >
+                                <Pencil className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
+                          {editingField === 'city' ? (
+                            <div className="flex items-center gap-1.5 mt-1">
+                              <input
+                                type="text"
+                                autoFocus
+                                value={inlineVal}
+                                onChange={(e) => setInlineVal(e.target.value)}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') { e.preventDefault(); handleSaveInlineField('city'); }
+                                  if (e.key === 'Escape') setEditingField(null);
+                                }}
+                                className="flex-1 min-w-0 px-2.5 py-1 text-sm bg-white border border-blue-400 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+                              />
+                              <button type="button" onClick={() => handleSaveInlineField('city')} disabled={isSavingInline} className="p-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg cursor-pointer disabled:opacity-50" title="Save City">
+                                {isSavingInline ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
+                              </button>
+                              <button type="button" onClick={() => setEditingField(null)} className="p-1.5 bg-white border border-gray-200 hover:bg-gray-100 text-gray-600 rounded-lg cursor-pointer" title="Cancel">
+                                <X className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          ) : (
+                            <p className="text-sm">{selectedParticipant.city || 'Not specified'}</p>
+                          )}
                         </div>
                       </div>
-                      {selectedParticipant.fullAddress && (
+                      {(selectedParticipant.fullAddress || editingField === 'fullAddress') && (
                         <div className="flex items-start gap-3 text-gray-600">
-                          <div className="w-5 h-5 opacity-0"></div>
-                          <div>
-                            <p className="text-sm font-medium text-gray-900">Full Address</p>
-                            <p className="text-sm text-gray-500">{selectedParticipant.fullAddress}</p>
+                          <div className="w-5 h-5 opacity-0 shrink-0"></div>
+                          <div className="flex-1 min-w-0">
+                            <div className="flex items-center justify-between gap-2">
+                              <p className="text-sm font-medium text-gray-900">Full Address</p>
+                              {editingField !== 'fullAddress' && (
+                                <button
+                                  type="button"
+                                  onClick={() => startInlineEdit('fullAddress')}
+                                  className="p-1 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-md transition-colors cursor-pointer"
+                                  title="Edit Full Address"
+                                  aria-label="Edit Full Address"
+                                >
+                                  <Pencil className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                            </div>
+                            {editingField === 'fullAddress' ? (
+                              <div className="flex items-start gap-1.5 mt-1">
+                                <textarea
+                                  rows={2}
+                                  autoFocus
+                                  value={inlineVal}
+                                  onChange={(e) => setInlineVal(e.target.value)}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Escape') setEditingField(null);
+                                  }}
+                                  className="flex-1 min-w-0 px-2.5 py-1 text-sm bg-white border border-blue-400 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/20 resize-none"
+                                />
+                                <button type="button" onClick={() => handleSaveInlineField('fullAddress')} disabled={isSavingInline} className="p-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg cursor-pointer disabled:opacity-50" title="Save Address">
+                                  {isSavingInline ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
+                                </button>
+                                <button type="button" onClick={() => setEditingField(null)} className="p-1.5 bg-white border border-gray-200 hover:bg-gray-100 text-gray-600 rounded-lg cursor-pointer" title="Cancel">
+                                  <X className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            ) : (
+                              <p className="text-sm text-gray-500">{selectedParticipant.fullAddress}</p>
+                            )}
                           </div>
                         </div>
                       )}
                       <div className="flex items-start gap-3 text-gray-600">
-                        <div className="w-5 h-5 flex items-center justify-center text-gray-400 mt-0.5">
+                        <div className="w-5 h-5 flex items-center justify-center text-gray-400 mt-0.5 shrink-0">
                           <span className="text-sm font-bold">G</span>
                         </div>
-                        <div>
-                          <p className="text-sm font-medium text-gray-900">Gender</p>
-                          <p className="text-sm">{selectedParticipant.gender || 'Not specified'}</p>
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center justify-between gap-2">
+                            <p className="text-sm font-medium text-gray-900">Gender</p>
+                            {editingField !== 'gender' && (
+                              <button
+                                type="button"
+                                onClick={() => startInlineEdit('gender')}
+                                className="p-1 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-md transition-colors cursor-pointer"
+                                title="Edit Gender"
+                                aria-label="Edit Gender"
+                              >
+                                <Pencil className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
+                          {editingField === 'gender' ? (
+                            <div className="flex items-center gap-1.5 mt-1">
+                              <input
+                                type="text"
+                                autoFocus
+                                list="inline-gender-suggestions"
+                                value={inlineVal}
+                                onChange={(e) => setInlineVal(e.target.value)}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') { e.preventDefault(); handleSaveInlineField('gender'); }
+                                  if (e.key === 'Escape') setEditingField(null);
+                                }}
+                                className="flex-1 min-w-0 px-2.5 py-1 text-sm bg-white border border-blue-400 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+                              />
+                              <datalist id="inline-gender-suggestions">
+                                <option value="Female" />
+                                <option value="Male" />
+                                <option value="Non-binary" />
+                              </datalist>
+                              <button type="button" onClick={() => handleSaveInlineField('gender')} disabled={isSavingInline} className="p-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg cursor-pointer disabled:opacity-50" title="Save Gender">
+                                {isSavingInline ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
+                              </button>
+                              <button type="button" onClick={() => setEditingField(null)} className="p-1.5 bg-white border border-gray-200 hover:bg-gray-100 text-gray-600 rounded-lg cursor-pointer" title="Cancel">
+                                <X className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          ) : (
+                            <p className="text-sm">{selectedParticipant.gender || 'Not specified'}</p>
+                          )}
                         </div>
                       </div>
                     </div>
@@ -2346,45 +3033,444 @@ export default function ParticipantsView({ currentUser = 'admin' }: Participants
                       Program Details
                     </h3>
                     
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+                    <div className="grid grid-cols-2 sm:grid-cols-5 gap-4">
+                      {/* Batch Number */}
                       <div className="bg-gray-50 p-3 rounded-lg border border-gray-100">
-                        <p className="text-xs text-gray-500 font-medium mb-1">Batch Number</p>
-                        <p className="font-semibold text-gray-900">{selectedParticipant.batchNumber || '-'}</p>
+                        <div className="flex items-center justify-between gap-1 mb-1">
+                          <p className="text-xs text-gray-500 font-medium">Batch Number</p>
+                          {editingField !== 'batchNumber' && (
+                            <button
+                              type="button"
+                              onClick={() => startInlineEdit('batchNumber')}
+                              className="p-0.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded transition-colors cursor-pointer"
+                              title="Edit Batch Number"
+                              aria-label="Edit Batch Number"
+                            >
+                              <Pencil className="w-3 h-3" />
+                            </button>
+                          )}
+                        </div>
+                        {editingField === 'batchNumber' ? (
+                          <div className="flex items-center gap-1 mt-1">
+                            <input
+                              type="text"
+                              autoFocus
+                              value={inlineVal}
+                              onChange={(e) => setInlineVal(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') { e.preventDefault(); handleSaveInlineField('batchNumber'); }
+                                if (e.key === 'Escape') setEditingField(null);
+                              }}
+                              className="w-full min-w-0 px-2 py-1 text-sm font-semibold bg-white border border-blue-400 rounded focus:outline-none"
+                            />
+                            <button type="button" onClick={() => handleSaveInlineField('batchNumber')} disabled={isSavingInline} className="p-1 bg-blue-600 text-white rounded cursor-pointer disabled:opacity-50" title="Save">
+                              {isSavingInline ? <Loader2 className="w-3 h-3 animate-spin" /> : <Check className="w-3 h-3" />}
+                            </button>
+                            <button type="button" onClick={() => setEditingField(null)} className="p-1 bg-white border border-gray-200 text-gray-600 rounded cursor-pointer" title="Cancel">
+                              <X className="w-3 h-3" />
+                            </button>
+                          </div>
+                        ) : (
+                          <p className="font-semibold text-gray-900">{selectedParticipant.batchNumber || '-'}</p>
+                        )}
                       </div>
+
+                      {/* CMM */}
                       <div className="bg-gray-50 p-3 rounded-lg border border-gray-100">
-                        <p className="text-xs text-gray-500 font-medium mb-1">CMM</p>
-                        <p className="font-semibold text-gray-900">{selectedParticipant.cmm || '-'}</p>
+                        <div className="flex items-center justify-between gap-1 mb-1">
+                          <p className="text-xs text-gray-500 font-medium">CMM</p>
+                          {editingField !== 'cmm' && (
+                            <button
+                              type="button"
+                              onClick={() => startInlineEdit('cmm')}
+                              className="p-0.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded transition-colors cursor-pointer"
+                              title="Edit CMM"
+                              aria-label="Edit CMM"
+                            >
+                              <Pencil className="w-3 h-3" />
+                            </button>
+                          )}
+                        </div>
+                        {editingField === 'cmm' ? (
+                          <div className="flex items-center gap-1 mt-1">
+                            <select
+                              autoFocus
+                              value={inlineVal}
+                              onChange={(e) => setInlineVal(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') { e.preventDefault(); handleSaveInlineField('cmm'); }
+                                if (e.key === 'Escape') setEditingField(null);
+                              }}
+                              className="w-full min-w-0 px-1.5 py-1 text-xs font-semibold bg-white border border-blue-400 rounded focus:outline-none"
+                            >
+                              <option value="">None</option>
+                              <option value="Current">Current</option>
+                              <option value="Past">Past</option>
+                              <option value="No Status">No Status</option>
+                            </select>
+                            <button type="button" onClick={() => handleSaveInlineField('cmm')} disabled={isSavingInline} className="p-1 bg-blue-600 text-white rounded cursor-pointer disabled:opacity-50" title="Save">
+                              {isSavingInline ? <Loader2 className="w-3 h-3 animate-spin" /> : <Check className="w-3 h-3" />}
+                            </button>
+                            <button type="button" onClick={() => setEditingField(null)} className="p-1 bg-white border border-gray-200 text-gray-600 rounded cursor-pointer" title="Cancel">
+                              <X className="w-3 h-3" />
+                            </button>
+                          </div>
+                        ) : (
+                          <p className="font-semibold text-gray-900">{selectedParticipant.cmm || '-'}</p>
+                        )}
                       </div>
+
+                      {/* TCC */}
                       <div className="bg-gray-50 p-3 rounded-lg border border-gray-100">
-                        <p className="text-xs text-gray-500 font-medium mb-1">TCC</p>
-                        <p className="font-semibold text-gray-900">{selectedParticipant.tcc || '-'}</p>
+                        <div className="flex items-center justify-between gap-1 mb-1">
+                          <p className="text-xs text-gray-500 font-medium">TCC</p>
+                          {editingField !== 'tcc' && (
+                            <button
+                              type="button"
+                              onClick={() => startInlineEdit('tcc')}
+                              className="p-0.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded transition-colors cursor-pointer"
+                              title="Edit TCC"
+                              aria-label="Edit TCC"
+                            >
+                              <Pencil className="w-3 h-3" />
+                            </button>
+                          )}
+                        </div>
+                        {editingField === 'tcc' ? (
+                          <div className="flex items-center gap-1 mt-1">
+                            <input
+                              type="text"
+                              autoFocus
+                              value={inlineVal}
+                              onChange={(e) => setInlineVal(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') { e.preventDefault(); handleSaveInlineField('tcc'); }
+                                if (e.key === 'Escape') setEditingField(null);
+                              }}
+                              className="w-full min-w-0 px-2 py-1 text-sm font-semibold bg-white border border-blue-400 rounded focus:outline-none"
+                            />
+                            <button type="button" onClick={() => handleSaveInlineField('tcc')} disabled={isSavingInline} className="p-1 bg-blue-600 text-white rounded cursor-pointer disabled:opacity-50" title="Save">
+                              {isSavingInline ? <Loader2 className="w-3 h-3 animate-spin" /> : <Check className="w-3 h-3" />}
+                            </button>
+                            <button type="button" onClick={() => setEditingField(null)} className="p-1 bg-white border border-gray-200 text-gray-600 rounded cursor-pointer" title="Cancel">
+                              <X className="w-3 h-3" />
+                            </button>
+                          </div>
+                        ) : (
+                          <p className="font-semibold text-gray-900">{selectedParticipant.tcc || '-'}</p>
+                        )}
                       </div>
+
+                      {/* TLC */}
                       <div className="bg-gray-50 p-3 rounded-lg border border-gray-100">
-                        <p className="text-xs text-gray-500 font-medium mb-1">TLC</p>
-                        <p className="font-semibold text-gray-900">{selectedParticipant.tlc || '-'}</p>
+                        <div className="flex items-center justify-between gap-1 mb-1">
+                          <p className="text-xs text-gray-500 font-medium">TLC</p>
+                          {editingField !== 'tlc' && (
+                            <button
+                              type="button"
+                              onClick={() => startInlineEdit('tlc')}
+                              className="p-0.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded transition-colors cursor-pointer"
+                              title="Edit TLC"
+                              aria-label="Edit TLC"
+                            >
+                              <Pencil className="w-3 h-3" />
+                            </button>
+                          )}
+                        </div>
+                        {editingField === 'tlc' ? (
+                          <div className="flex items-center gap-1 mt-1">
+                            <input
+                              type="text"
+                              autoFocus
+                              value={inlineVal}
+                              onChange={(e) => setInlineVal(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') { e.preventDefault(); handleSaveInlineField('tlc'); }
+                                if (e.key === 'Escape') setEditingField(null);
+                              }}
+                              className="w-full min-w-0 px-2 py-1 text-sm font-semibold bg-white border border-blue-400 rounded focus:outline-none"
+                            />
+                            <button type="button" onClick={() => handleSaveInlineField('tlc')} disabled={isSavingInline} className="p-1 bg-blue-600 text-white rounded cursor-pointer disabled:opacity-50" title="Save">
+                              {isSavingInline ? <Loader2 className="w-3 h-3 animate-spin" /> : <Check className="w-3 h-3" />}
+                            </button>
+                            <button type="button" onClick={() => setEditingField(null)} className="p-1 bg-white border border-gray-200 text-gray-600 rounded cursor-pointer" title="Cancel">
+                              <X className="w-3 h-3" />
+                            </button>
+                          </div>
+                        ) : (
+                          <p className="font-semibold text-gray-900">{selectedParticipant.tlc || '-'}</p>
+                        )}
+                      </div>
+
+                      {/* Coaching Hours (Numeric only) */}
+                      <div className="bg-amber-50/70 p-3 rounded-lg border border-amber-200/80">
+                        <div className="flex items-center justify-between gap-1 mb-1">
+                          <p className="text-xs text-amber-800 font-medium flex items-center gap-1">
+                            <Clock className="w-3 h-3 text-amber-600 shrink-0" />
+                            <span>Coaching Hours</span>
+                          </p>
+                          {editingField !== 'coachingHours' && (
+                            <button
+                              type="button"
+                              onClick={() => startInlineEdit('coachingHours')}
+                              className="p-0.5 text-amber-600 hover:text-amber-800 hover:bg-amber-100 rounded transition-colors cursor-pointer"
+                              title="Edit Coaching Hours"
+                              aria-label="Edit Coaching Hours"
+                            >
+                              <Pencil className="w-3 h-3" />
+                            </button>
+                          )}
+                        </div>
+                        {editingField === 'coachingHours' ? (
+                          <div className="flex items-center gap-1 mt-1">
+                            <input
+                              type="text"
+                              inputMode="decimal"
+                              autoFocus
+                              placeholder="0"
+                              value={inlineVal}
+                              onChange={(e) => setInlineVal(sanitizeNumericInput(e.target.value))}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') { e.preventDefault(); handleSaveInlineField('coachingHours'); }
+                                if (e.key === 'Escape') setEditingField(null);
+                              }}
+                              className="w-full min-w-0 px-2 py-1 text-sm font-semibold bg-white border border-amber-400 rounded focus:outline-none"
+                            />
+                            <button type="button" onClick={() => handleSaveInlineField('coachingHours')} disabled={isSavingInline} className="p-1 bg-amber-600 hover:bg-amber-700 text-white rounded cursor-pointer disabled:opacity-50" title="Save Coaching Hours">
+                              {isSavingInline ? <Loader2 className="w-3 h-3 animate-spin" /> : <Check className="w-3 h-3" />}
+                            </button>
+                            <button type="button" onClick={() => setEditingField(null)} className="p-1 bg-white border border-gray-200 text-gray-600 rounded cursor-pointer" title="Cancel">
+                              <X className="w-3 h-3" />
+                            </button>
+                          </div>
+                        ) : (
+                          <p className="font-semibold text-amber-950">
+                            {typeof selectedParticipant.coachingHours === 'number' ? `${selectedParticipant.coachingHours} hrs` : '-'}
+                          </p>
+                        )}
                       </div>
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-4">
+                      {/* Program Category */}
                       <div className="bg-indigo-50/70 p-4 rounded-xl border border-indigo-100">
-                        <p className="text-sm font-medium text-indigo-900 mb-1">Program Category</p>
-                        <p className="text-sm font-semibold text-indigo-700">{normalizeProgramCategory(selectedParticipant.programCategory)}</p>
+                        <div className="flex items-center justify-between gap-2 mb-1">
+                          <p className="text-sm font-medium text-indigo-900">Program Category</p>
+                          {editingField !== 'programCategory' && (
+                            <button
+                              type="button"
+                              onClick={() => startInlineEdit('programCategory')}
+                              className="p-1 text-indigo-400 hover:text-indigo-700 hover:bg-indigo-100 rounded-md transition-colors cursor-pointer"
+                              title="Edit Program Category"
+                              aria-label="Edit Program Category"
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                        {editingField === 'programCategory' ? (
+                          <div className="flex items-center gap-1.5 mt-1">
+                            <input
+                              type="text"
+                              autoFocus
+                              list="inline-program-category-suggestions"
+                              value={inlineVal}
+                              onChange={(e) => setInlineVal(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') { e.preventDefault(); handleSaveInlineField('programCategory'); }
+                                if (e.key === 'Escape') setEditingField(null);
+                              }}
+                              className="flex-1 min-w-0 px-2.5 py-1 text-sm bg-white border border-indigo-400 rounded-lg focus:outline-none"
+                            />
+                            <datalist id="inline-program-category-suggestions">
+                              {PROGRAM_CATEGORY_OPTIONS.map((option) => (
+                                <option key={option} value={option} />
+                              ))}
+                            </datalist>
+                            <button type="button" onClick={() => handleSaveInlineField('programCategory')} disabled={isSavingInline} className="p-1.5 bg-indigo-600 text-white rounded-lg cursor-pointer disabled:opacity-50" title="Save Program Category">
+                              {isSavingInline ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
+                            </button>
+                            <button type="button" onClick={() => setEditingField(null)} className="p-1.5 bg-white border border-gray-200 text-gray-600 rounded-lg cursor-pointer" title="Cancel">
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        ) : (
+                          <p className="text-sm font-semibold text-indigo-700">{normalizeProgramCategory(selectedParticipant.programCategory)}</p>
+                        )}
                       </div>
+
+                      {/* Coaching Journey */}
                       <div className="bg-blue-50/50 p-4 rounded-xl border border-blue-100">
-                        <p className="text-sm font-medium text-blue-900 mb-1">Coaching Journey</p>
-                        <p className="text-sm text-blue-800">{selectedParticipant.coachingJourney || 'Not specified'}</p>
+                        <div className="flex items-center justify-between gap-2 mb-1">
+                          <p className="text-sm font-medium text-blue-900">Coaching Journey</p>
+                          {editingField !== 'coachingJourney' && (
+                            <button
+                              type="button"
+                              onClick={() => startInlineEdit('coachingJourney')}
+                              className="p-1 text-blue-400 hover:text-blue-700 hover:bg-blue-100 rounded-md transition-colors cursor-pointer"
+                              title="Edit Coaching Journey"
+                              aria-label="Edit Coaching Journey"
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                        {editingField === 'coachingJourney' ? (
+                          <div className="flex items-center gap-1.5 mt-1">
+                            <input
+                              type="text"
+                              autoFocus
+                              value={inlineVal}
+                              onChange={(e) => setInlineVal(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') { e.preventDefault(); handleSaveInlineField('coachingJourney'); }
+                                if (e.key === 'Escape') setEditingField(null);
+                              }}
+                              className="flex-1 min-w-0 px-2.5 py-1 text-sm bg-white border border-blue-400 rounded-lg focus:outline-none"
+                            />
+                            <button type="button" onClick={() => handleSaveInlineField('coachingJourney')} disabled={isSavingInline} className="p-1.5 bg-blue-600 text-white rounded-lg cursor-pointer disabled:opacity-50" title="Save Coaching Journey">
+                              {isSavingInline ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
+                            </button>
+                            <button type="button" onClick={() => setEditingField(null)} className="p-1.5 bg-white border border-gray-200 text-gray-600 rounded-lg cursor-pointer" title="Cancel">
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        ) : (
+                          <p className="text-sm text-blue-800">{selectedParticipant.coachingJourney || 'Not specified'}</p>
+                        )}
                       </div>
+
+                      {/* Other Programs */}
                       <div className="bg-gray-50 p-4 rounded-xl border border-gray-100">
-                        <p className="text-sm font-medium text-gray-900 mb-1">Other Programs</p>
-                        <p className="text-sm text-gray-600">{selectedParticipant.otherPrograms || 'None'}</p>
+                        <div className="flex items-center justify-between gap-2 mb-1">
+                          <p className="text-sm font-medium text-gray-900">Other Programs</p>
+                          {editingField !== 'otherPrograms' && (
+                            <button
+                              type="button"
+                              onClick={() => startInlineEdit('otherPrograms')}
+                              className="p-1 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-md transition-colors cursor-pointer"
+                              title="Edit Other Programs"
+                              aria-label="Edit Other Programs"
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                        {editingField === 'otherPrograms' ? (
+                          <div className="flex items-center gap-1.5 mt-1">
+                            <input
+                              type="text"
+                              autoFocus
+                              value={inlineVal}
+                              onChange={(e) => setInlineVal(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') { e.preventDefault(); handleSaveInlineField('otherPrograms'); }
+                                if (e.key === 'Escape') setEditingField(null);
+                              }}
+                              className="flex-1 min-w-0 px-2.5 py-1 text-sm bg-white border border-blue-400 rounded-lg focus:outline-none"
+                            />
+                            <button type="button" onClick={() => handleSaveInlineField('otherPrograms')} disabled={isSavingInline} className="p-1.5 bg-blue-600 text-white rounded-lg cursor-pointer disabled:opacity-50" title="Save Other Programs">
+                              {isSavingInline ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
+                            </button>
+                            <button type="button" onClick={() => setEditingField(null)} className="p-1.5 bg-white border border-gray-200 text-gray-600 rounded-lg cursor-pointer" title="Cancel">
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        ) : (
+                          <p className="text-sm text-gray-600">{selectedParticipant.otherPrograms || 'None'}</p>
+                        )}
                       </div>
+
+                      {/* Client Partner */}
                       <div className="bg-gray-50 p-4 rounded-xl border border-gray-100">
-                        <p className="text-sm font-medium text-gray-900 mb-1">Client Partner</p>
-                        <p className="text-sm text-gray-600">{selectedParticipant.clientPartner || 'Not specified'}</p>
+                        <div className="flex items-center justify-between gap-2 mb-1">
+                          <p className="text-sm font-medium text-gray-900">Client Partner</p>
+                          {editingField !== 'clientPartner' && (
+                            <button
+                              type="button"
+                              onClick={() => startInlineEdit('clientPartner')}
+                              className="p-1 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-md transition-colors cursor-pointer"
+                              title="Edit Client Partner"
+                              aria-label="Edit Client Partner"
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                        {editingField === 'clientPartner' ? (
+                          <div className="flex items-center gap-1.5 mt-1">
+                            <input
+                              type="text"
+                              autoFocus
+                              value={inlineVal}
+                              onChange={(e) => setInlineVal(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') { e.preventDefault(); handleSaveInlineField('clientPartner'); }
+                                if (e.key === 'Escape') setEditingField(null);
+                              }}
+                              className="flex-1 min-w-0 px-2.5 py-1 text-sm bg-white border border-blue-400 rounded-lg focus:outline-none"
+                            />
+                            <button type="button" onClick={() => handleSaveInlineField('clientPartner')} disabled={isSavingInline} className="p-1.5 bg-blue-600 text-white rounded-lg cursor-pointer disabled:opacity-50" title="Save Client Partner">
+                              {isSavingInline ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
+                            </button>
+                            <button type="button" onClick={() => setEditingField(null)} className="p-1.5 bg-white border border-gray-200 text-gray-600 rounded-lg cursor-pointer" title="Cancel">
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        ) : (
+                          <p className="text-sm text-gray-600">{selectedParticipant.clientPartner || 'Not specified'}</p>
+                        )}
                       </div>
+
+                      {/* Lead Source */}
                       <div className="bg-gray-50 p-4 rounded-xl border border-gray-100">
-                        <p className="text-sm font-medium text-gray-900 mb-1">Lead Source</p>
-                        <p className="text-sm text-gray-600">{selectedParticipant.leadSource || 'Not specified'}</p>
+                        <div className="flex items-center justify-between gap-2 mb-1">
+                          <p className="text-sm font-medium text-gray-900">Lead Source</p>
+                          {editingField !== 'leadSource' && (
+                            <button
+                              type="button"
+                              onClick={() => startInlineEdit('leadSource')}
+                              className="p-1 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-md transition-colors cursor-pointer"
+                              title="Edit Lead Source"
+                              aria-label="Edit Lead Source"
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                        {editingField === 'leadSource' ? (
+                          <div className="flex items-center gap-1.5 mt-1">
+                            <input
+                              type="text"
+                              autoFocus
+                              list="inline-lead-source-suggestions"
+                              value={inlineVal}
+                              onChange={(e) => setInlineVal(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') { e.preventDefault(); handleSaveInlineField('leadSource'); }
+                                if (e.key === 'Escape') setEditingField(null);
+                              }}
+                              className="flex-1 min-w-0 px-2.5 py-1 text-sm bg-white border border-blue-400 rounded-lg focus:outline-none"
+                            />
+                            <datalist id="inline-lead-source-suggestions">
+                              <option value="ChatGPT Ads" />
+                              <option value="Google Ads" />
+                              <option value="SEO / Organic" />
+                              <option value="WhatsApp Direct" />
+                              <option value="LinkedIn B2B" />
+                              <option value="Website" />
+                              <option value="Referral" />
+                            </datalist>
+                            <button type="button" onClick={() => handleSaveInlineField('leadSource')} disabled={isSavingInline} className="p-1.5 bg-blue-600 text-white rounded-lg cursor-pointer disabled:opacity-50" title="Save Lead Source">
+                              {isSavingInline ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
+                            </button>
+                            <button type="button" onClick={() => setEditingField(null)} className="p-1.5 bg-white border border-gray-200 text-gray-600 rounded-lg cursor-pointer" title="Cancel">
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        ) : (
+                          <p className="text-sm text-gray-600">{selectedParticipant.leadSource || 'Not specified'}</p>
+                        )}
                       </div>
                     </div>
 
@@ -2398,20 +3484,134 @@ export default function ParticipantsView({ currentUser = 'admin' }: Participants
                       </h3>
                       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
                         <div className="bg-white p-3 rounded-lg border border-gray-200">
-                          <p className="text-xs text-gray-500 font-medium mb-1">Total Amount</p>
-                          <p className="font-semibold text-gray-900">₹{(selectedParticipant.totalAmount || 0).toLocaleString()}</p>
+                          <div className="flex items-center justify-between gap-1 mb-1">
+                            <p className="text-xs text-gray-500 font-medium">Total Amount</p>
+                            {editingField !== 'totalAmount' && (
+                              <button
+                                type="button"
+                                onClick={() => startInlineEdit('totalAmount')}
+                                className="p-0.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded transition-colors cursor-pointer"
+                                title="Edit Total Amount"
+                                aria-label="Edit Total Amount"
+                              >
+                                <Pencil className="w-3 h-3" />
+                              </button>
+                            )}
+                          </div>
+                          {editingField === 'totalAmount' ? (
+                            <div className="flex items-center gap-1 mt-1">
+                              <input
+                                type="text"
+                                inputMode="decimal"
+                                autoFocus
+                                value={inlineVal}
+                                onChange={(e) => setInlineVal(sanitizeNumericInput(e.target.value))}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') { e.preventDefault(); handleSaveInlineField('totalAmount'); }
+                                  if (e.key === 'Escape') setEditingField(null);
+                                }}
+                                className="w-full min-w-0 px-2 py-1 text-sm font-semibold bg-white border border-blue-400 rounded focus:outline-none"
+                              />
+                              <button type="button" onClick={() => handleSaveInlineField('totalAmount')} disabled={isSavingInline} className="p-1 bg-blue-600 text-white rounded cursor-pointer disabled:opacity-50" title="Save">
+                                {isSavingInline ? <Loader2 className="w-3 h-3 animate-spin" /> : <Check className="w-3 h-3" />}
+                              </button>
+                              <button type="button" onClick={() => setEditingField(null)} className="p-1 bg-white border border-gray-200 text-gray-600 rounded cursor-pointer" title="Cancel">
+                                <X className="w-3 h-3" />
+                              </button>
+                            </div>
+                          ) : (
+                            <p className="font-semibold text-gray-900">₹{(selectedParticipant.totalAmount || 0).toLocaleString()}</p>
+                          )}
                         </div>
                         <div className="bg-emerald-50 p-3 rounded-lg border border-emerald-100">
-                          <p className="text-xs text-emerald-700 font-medium mb-1">Payment Received</p>
-                          <p className="font-semibold text-emerald-700">₹{(selectedParticipant.paymentReceived || 0).toLocaleString()}</p>
+                          <div className="flex items-center justify-between gap-1 mb-1">
+                            <p className="text-xs text-emerald-700 font-medium">Payment Received</p>
+                            {editingField !== 'paymentReceived' && (
+                              <button
+                                type="button"
+                                onClick={() => startInlineEdit('paymentReceived')}
+                                className="p-0.5 text-emerald-500 hover:text-emerald-800 hover:bg-emerald-100 rounded transition-colors cursor-pointer"
+                                title="Edit Payment Received"
+                                aria-label="Edit Payment Received"
+                              >
+                                <Pencil className="w-3 h-3" />
+                              </button>
+                            )}
+                          </div>
+                          {editingField === 'paymentReceived' ? (
+                            <div className="flex items-center gap-1 mt-1">
+                              <input
+                                type="text"
+                                inputMode="decimal"
+                                autoFocus
+                                value={inlineVal}
+                                onChange={(e) => setInlineVal(sanitizeNumericInput(e.target.value))}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') { e.preventDefault(); handleSaveInlineField('paymentReceived'); }
+                                  if (e.key === 'Escape') setEditingField(null);
+                                }}
+                                className="w-full min-w-0 px-2 py-1 text-sm font-semibold bg-white border border-emerald-400 rounded focus:outline-none"
+                              />
+                              <button type="button" onClick={() => handleSaveInlineField('paymentReceived')} disabled={isSavingInline} className="p-1 bg-emerald-600 text-white rounded cursor-pointer disabled:opacity-50" title="Save">
+                                {isSavingInline ? <Loader2 className="w-3 h-3 animate-spin" /> : <Check className="w-3 h-3" />}
+                              </button>
+                              <button type="button" onClick={() => setEditingField(null)} className="p-1 bg-white border border-gray-200 text-gray-600 rounded cursor-pointer" title="Cancel">
+                                <X className="w-3 h-3" />
+                              </button>
+                            </div>
+                          ) : (
+                            <p className="font-semibold text-emerald-700">₹{(selectedParticipant.paymentReceived || 0).toLocaleString()}</p>
+                          )}
                         </div>
                         <div className="bg-orange-50 p-3 rounded-lg border border-orange-100">
-                          <p className="text-xs text-orange-700 font-medium mb-1">Remaining Amount</p>
+                          <div className="flex items-center justify-between gap-1 mb-1">
+                            <p className="text-xs text-orange-700 font-medium">Remaining Amount</p>
+                            <span className="text-[10px] font-semibold text-orange-500 uppercase">Auto</span>
+                          </div>
                           <p className="font-semibold text-orange-700">₹{((selectedParticipant.totalAmount || 0) - (selectedParticipant.paymentReceived || 0)).toLocaleString()}</p>
                         </div>
                         <div className="bg-blue-50 p-3 rounded-lg border border-blue-100">
-                          <p className="text-xs text-blue-700 font-medium mb-1">Payment Status</p>
-                          <p className="font-semibold text-blue-700">{selectedParticipant.paymentStatus || 'Not Specified'}</p>
+                          <div className="flex items-center justify-between gap-1 mb-1">
+                            <p className="text-xs text-blue-700 font-medium">Payment Status</p>
+                            {editingField !== 'paymentStatus' && (
+                              <button
+                                type="button"
+                                onClick={() => startInlineEdit('paymentStatus')}
+                                className="p-0.5 text-blue-400 hover:text-blue-700 hover:bg-blue-100 rounded transition-colors cursor-pointer"
+                                title="Edit Payment Status"
+                                aria-label="Edit Payment Status"
+                              >
+                                <Pencil className="w-3 h-3" />
+                              </button>
+                            )}
+                          </div>
+                          {editingField === 'paymentStatus' ? (
+                            <div className="flex items-center gap-1 mt-1">
+                              <select
+                                autoFocus
+                                value={inlineVal}
+                                onChange={(e) => setInlineVal(e.target.value)}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') { e.preventDefault(); handleSaveInlineField('paymentStatus'); }
+                                  if (e.key === 'Escape') setEditingField(null);
+                                }}
+                                className="w-full min-w-0 px-1.5 py-1 text-xs font-semibold bg-white border border-blue-400 rounded focus:outline-none"
+                              >
+                                <option value="">Not Specified</option>
+                                <option value="Full Payment">Full Payment</option>
+                                <option value="Partial Payment">Partial Payment</option>
+                                <option value="No Payment">No Payment</option>
+                              </select>
+                              <button type="button" onClick={() => handleSaveInlineField('paymentStatus')} disabled={isSavingInline} className="p-1 bg-blue-600 text-white rounded cursor-pointer disabled:opacity-50" title="Save">
+                                {isSavingInline ? <Loader2 className="w-3 h-3 animate-spin" /> : <Check className="w-3 h-3" />}
+                              </button>
+                              <button type="button" onClick={() => setEditingField(null)} className="p-1 bg-white border border-gray-200 text-gray-600 rounded cursor-pointer" title="Cancel">
+                                <X className="w-3 h-3" />
+                              </button>
+                            </div>
+                          ) : (
+                            <p className="font-semibold text-blue-700">{selectedParticipant.paymentStatus || 'Not Specified'}</p>
+                          )}
                         </div>
                       </div>
                     </div>

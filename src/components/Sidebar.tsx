@@ -14,6 +14,7 @@ import {
   PanelLeftOpen,
   X,
   Zap,
+  ClipboardCheck,
 } from 'lucide-react';
 
 export type PortalView =
@@ -22,6 +23,7 @@ export type PortalView =
   | 'targets'
   | 'ai'
   | 'participants'
+  | 'journey'
   | 'email'
   | 'resources'
   | 'budget'
@@ -81,6 +83,14 @@ export const PORTAL_NAV_ITEMS: NavItemConfig[] = [
     group: 'operations',
   },
   {
+    id: 'journey',
+    label: 'Journey',
+    shortLabel: 'Journey',
+    description: 'Pre/post-engagement batch checklists & launch timers',
+    icon: ClipboardCheck,
+    group: 'operations',
+  },
+  {
     id: 'email',
     label: 'Welcome Email',
     shortLabel: 'Email',
@@ -119,6 +129,7 @@ interface SidebarProps {
   currentView: PortalView;
   onSelectView: (view: PortalView) => void;
   isAdmin: boolean;
+  allowedViews?: PortalView[];
   currentUser: string;
   participantsCount: number;
   isCollapsed: boolean;
@@ -139,6 +150,7 @@ export default function Sidebar({
   currentView,
   onSelectView,
   isAdmin,
+  allowedViews,
   currentUser,
   participantsCount,
   isCollapsed,
@@ -161,7 +173,9 @@ export default function Sidebar({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [onToggleCollapse, isMobileOpen, onCloseMobile]);
 
-  const visibleItems = PORTAL_NAV_ITEMS.filter((item) => !item.adminOnly || isAdmin);
+  const visibleItems = PORTAL_NAV_ITEMS.filter(
+    (item) => (!item.adminOnly || isAdmin) && (!allowedViews || allowedViews.includes(item.id))
+  );
   const groups: ('analytics' | 'operations' | 'system')[] = isAdmin
     ? ['analytics', 'operations', 'system']
     : ['analytics', 'operations'];
@@ -171,7 +185,7 @@ export default function Sidebar({
     : currentUser.includes('@')
     ? currentUser.split('@')[0]
     : currentUser || 'Member';
-  const roleLabel = isAdmin ? 'Administrator' : 'Client Partner';
+  const roleLabel = isAdmin ? 'Administrator' : allowedViews ? 'Participants & Journey' : 'Client Partner';
   const avatarInitial = displayName.charAt(0).toUpperCase();
 
   const handleNavClick = (view: PortalView) => {
@@ -251,22 +265,24 @@ export default function Sidebar({
       )}
 
       {/* Quick Action Launcher inside Mobile / Collapsed convenience */}
-      <div className={`px-3 pt-3 ${compact ? 'flex justify-center' : ''}`}>
-        <button
-          type="button"
-          onClick={() => {
-            onOpenQuickActions();
-            onCloseMobile();
-          }}
-          title="Quick Actions (Ctrl+K)"
-          className={`flex items-center justify-center gap-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-1 ${
-            compact ? 'w-10 h-10 p-0' : 'w-full py-2.5 px-3.5'
-          }`}
-        >
-          <Zap className="w-4 h-4 shrink-0" />
-          {!compact && <span className="whitespace-nowrap">Quick Actions</span>}
-        </button>
-      </div>
+      {!allowedViews && (
+        <div className={`px-3 pt-3 ${compact ? 'flex justify-center' : ''}`}>
+          <button
+            type="button"
+            onClick={() => {
+              onOpenQuickActions();
+              onCloseMobile();
+            }}
+            title="Quick Actions (Ctrl+K)"
+            className={`flex items-center justify-center gap-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-1 ${
+              compact ? 'w-10 h-10 p-0' : 'w-full py-2.5 px-3.5'
+            }`}
+          >
+            <Zap className="w-4 h-4 shrink-0" />
+            {!compact && <span className="whitespace-nowrap">Quick Actions</span>}
+          </button>
+        </div>
+      )}
 
       {/* Scrollable Navigation Groups */}
       <nav aria-label="Portal Navigation" className="flex-1 overflow-y-auto custom-scrollbar px-3 py-4 space-y-5">

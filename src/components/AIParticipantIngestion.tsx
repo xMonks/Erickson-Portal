@@ -8,6 +8,7 @@ import {
 import { collection, doc, writeBatch } from "firebase/firestore";
 import { db } from "../firebase";
 import { DEFAULT_PROGRAM_CATEGORY, PROGRAM_CATEGORY_OPTIONS, normalizeProgramCategory } from "../utils/programCategory";
+import { logActivity } from "../utils/activityLogger";
 
 export interface ExtractedParticipant {
   firstName: string;
@@ -192,6 +193,13 @@ export default function AIParticipantIngestion({
       }
 
       await batch.commit();
+
+      void logActivity({
+        area: 'participants',
+        action: 'Added participants via AI ingestion',
+        summary: `Added ${savedDocs.length} participant(s) via AI ingestion (${savedDocs.map(d => `${d.firstName} ${d.lastName}`.trim()).slice(0, 3).join(', ')}${savedDocs.length > 3 ? '...' : ''})`,
+        details: { count: savedDocs.length },
+      });
 
       setSavedCount(savedDocs.length);
       setSaveSuccess(true);

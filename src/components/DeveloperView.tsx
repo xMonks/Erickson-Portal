@@ -30,10 +30,20 @@ import {
   Bot,
   Mail,
   Send,
-  CheckCircle2
+  CheckCircle2,
+  Activity,
+  Search,
+  Download,
+  Filter
 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 import { parseCourseTimings, getCourseTimingParagraph } from "../utils/timingUtils";
+import {
+  logActivity,
+  clearActivityLogs,
+  ActivityLogEntry,
+  ActivityArea
+} from "../utils/activityLogger";
 
 interface BatchROI {
   id: string;
@@ -67,11 +77,18 @@ const DEFAULT_BATCH_RECORDS: BatchROI[] = [
   },
 ];
 
-export default function DeveloperView() {
-  const [activeTab, setActiveTab] = useState<'settings' | 'email' | 'batches' | 'zoho' | 'ai'>('settings');
+export default function DeveloperView({ currentUser = 'admin' }: { currentUser?: string }) {
+  const [activeTab, setActiveTab] = useState<'settings' | 'email' | 'batches' | 'zoho' | 'ai' | 'activity'>('settings');
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [saveStatus, setSaveStatus] = useState<{ type: 'success' | 'error' | null; message: string }>({ type: null, message: '' });
+
+  // Activity Log State
+  const [activityLogs, setActivityLogs] = useState<ActivityLogEntry[]>([]);
+  const [activitySearch, setActivitySearch] = useState("");
+  const [activityAreaFilter, setActivityAreaFilter] = useState<ActivityArea | "all">("all");
+  const [activityActorFilter, setActivityActorFilter] = useState<string>("all");
+  const [isClearingLogs, setIsClearingLogs] = useState(false);
 
   // Email Senders Configuration State
   const [emailConfig, setEmailConfig] = useState({
@@ -304,6 +321,16 @@ export default function DeveloperView() {
       }
     });
 
+    const unsubscribeActivity = onSnapshot(doc(db, 'settings', 'activityLogs'), (snapshot) => {
+      if (snapshot.exists()) {
+        const data = snapshot.data();
+        const entries = Array.isArray(data?.entries) ? (data.entries as ActivityLogEntry[]) : [];
+        setActivityLogs(entries);
+      } else {
+        setActivityLogs([]);
+      }
+    });
+
     fetchZohoStatus();
     fetchAiStatus();
     fetchEmailStatus();
@@ -314,6 +341,7 @@ export default function DeveloperView() {
       unsubscribeZoho();
       unsubscribeAi();
       unsubscribeEmail();
+      unsubscribeActivity();
     };
   }, []);
 
@@ -359,6 +387,13 @@ export default function DeveloperView() {
       } catch (_) {}
 
       setEmailConfig(sanitizedConfig);
+      void logActivity({
+        actor: currentUser,
+        area: 'developer',
+        action: 'Updated email sender settings',
+        summary: `Saved SMTP sender configuration for ${sanitizedConfig.sender1Name} (${sanitizedConfig.sender1User}) and ${sanitizedConfig.sender2Name} (${sanitizedConfig.sender2User})`,
+        targetLabel: 'Email Senders & SMTP',
+      });
       setSaveStatus({ type: 'success', message: 'Email sender credentials saved successfully!' });
       await fetchEmailStatus();
     } catch (e: any) {
@@ -506,6 +541,13 @@ export default function DeveloperView() {
         // Backend notification non-fatal as Firestore is the master source of truth
       }
 
+      void logActivity({
+        actor: currentUser,
+        area: 'developer',
+        action: 'Updated Gemini AI API key',
+        summary: 'Saved and activated a custom Gemini API key in Developer Config',
+        targetLabel: 'AI & Copilot',
+      });
       setSaveStatus({ type: 'success', message: 'Gemini API Key saved and activated successfully!' });
       await fetchAiStatus();
     } catch (e: any) {
@@ -539,6 +581,13 @@ export default function DeveloperView() {
         });
       } catch (_) {}
 
+      void logActivity({
+        actor: currentUser,
+        area: 'developer',
+        action: 'Cleared custom Gemini AI key',
+        summary: 'Removed custom Gemini API key and reverted to default environment key',
+        targetLabel: 'AI & Copilot',
+      });
       setSaveStatus({ type: 'success', message: 'Custom key removed. Now using default environment configuration.' });
       setAiTestResult(null);
       await fetchAiStatus();
@@ -608,6 +657,14 @@ export default function DeveloperView() {
         updatedAt: new Date().toISOString()
       }, { merge: true });
 
+      void logActivity({
+        actor: currentUser,
+        area: 'developer',
+        action: 'Updated Zoho CRM configuration',
+        summary: `Saved Zoho CRM configuration (region: ${zohoForm.region.trim().toLowerCase() || 'in'})`,
+        targetLabel: 'Zoho CRM',
+        details: { region: zohoForm.region.trim().toLowerCase() || 'in' },
+      });
       setSaveStatus({ type: 'success', message: 'Zoho CRM credentials saved to project database successfully!' });
       await fetchZohoStatus();
     } catch (e: any) {
@@ -639,6 +696,13 @@ export default function DeveloperView() {
       if (data.success && data.refreshToken) {
         setZohoForm(prev => ({ ...prev, refreshToken: data.refreshToken }));
         setGrantCodeInput("");
+        void logActivity({
+          actor: currentUser,
+          area: 'developer',
+          action: 'Exchanged Zoho CRM grant code',
+          summary: `Generated a new Zoho CRM refresh token (region: ${zohoForm.region || 'in'})`,
+          targetLabel: 'Zoho CRM',
+        });
         await fetchZohoStatus();
       }
     } catch (err: any) {
@@ -725,6 +789,13 @@ export default function DeveloperView() {
         ...settings,
         updatedAt: new Date().toISOString()
       });
+      void logActivity({
+        actor: currentUser,
+        area: 'developer',
+        action: 'Saved calendar & email settings',
+        summary: 'Updated global Calendar Links, Course Dates, Timings, and Zoom details',
+        targetLabel: 'Calendar & Dates',
+      });
       setSaveStatus({ type: 'success', message: 'Calendar and Email settings saved successfully!' });
     } catch (error) {
       console.error("Error saving settings:", error);
@@ -746,6 +817,14 @@ export default function DeveloperView() {
       }, { merge: true });
       
       setRoiData(prev => ({ ...prev, batches: updatedBatches }));
+      void logActivity({
+        actor: currentUser,
+        area: 'developer',
+        action: 'Updated batch ROI records',
+        summary: `Saved batch ROI configuration (${updatedBatches.length} batch records configured)`,
+        targetLabel: 'Batch Records',
+        details: { totalBatches: updatedBatches.length },
+      });
       setSaveStatus({ type: 'success', message: 'Batch configuration saved successfully!' });
     } catch (error) {
       console.error("Error saving batch data:", error);
@@ -877,7 +956,7 @@ export default function DeveloperView() {
       </div>
 
       {/* Tabs Switcher */}
-      <div className="flex gap-2 p-1.5 bg-slate-100 rounded-2xl max-w-3xl border border-slate-200 overflow-x-auto">
+      <div className="flex gap-2 p-1.5 bg-slate-100 rounded-2xl max-w-5xl border border-slate-200 overflow-x-auto">
         <button
           onClick={() => { setActiveTab('settings'); setIsAddingNew(false); setEditingBatch(null); }}
           className={`py-2.5 px-3 rounded-xl text-sm font-semibold transition-all duration-150 flex items-center justify-center gap-1.5 whitespace-nowrap ${
@@ -932,6 +1011,22 @@ export default function DeveloperView() {
         >
           <Sparkles className="w-4 h-4 text-purple-600" />
           AI & Copilot
+        </button>
+        <button
+          onClick={() => { setActiveTab('activity'); setIsAddingNew(false); setEditingBatch(null); }}
+          className={`py-2.5 px-3 rounded-xl text-sm font-semibold transition-all duration-150 flex items-center justify-center gap-1.5 whitespace-nowrap ${
+            activeTab === 'activity' 
+              ? "bg-white text-emerald-700 shadow-sm" 
+              : "text-slate-600 hover:text-slate-900 hover:bg-white/50"
+          }`}
+        >
+          <Activity className="w-4 h-4 text-emerald-600" />
+          Activity Log
+          {activityLogs.length > 0 && (
+            <span className="ml-0.5 px-1.5 py-0.5 text-[10px] font-bold rounded-full bg-emerald-100 text-emerald-700">
+              {activityLogs.length}
+            </span>
+          )}
         </button>
       </div>
 
@@ -2392,6 +2487,304 @@ export default function DeveloperView() {
                 </ol>
               </div>
             </div>
+          </motion.div>
+        )}
+
+        {activeTab === 'activity' && (
+          <motion.div
+            key="activity"
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -10 }}
+            className="space-y-6"
+          >
+            {(() => {
+              const uniqueActors: string[] = Array.from(new Set<string>(activityLogs.map(entry => entry.actor))).sort((a, b) => a.localeCompare(b));
+              const normalizedSearch = activitySearch.trim().toLowerCase();
+              const filteredLogs = activityLogs.filter(entry => {
+                if (activityAreaFilter !== "all" && entry.area !== activityAreaFilter) return false;
+                if (activityActorFilter !== "all" && entry.actor !== activityActorFilter) return false;
+                if (normalizedSearch) {
+                  const haystack = [
+                    entry.actor,
+                    entry.area,
+                    entry.action,
+                    entry.summary,
+                    entry.targetLabel || "",
+                    entry.targetId || "",
+                    entry.details ? Object.entries(entry.details).map(([k, v]) => `${k} ${v}`).join(" ") : ""
+                  ].join(" ").toLowerCase();
+                  if (!haystack.includes(normalizedSearch)) return false;
+                }
+                return true;
+              });
+
+              const areaBadgeStyles: Record<ActivityArea, string> = {
+                participants: "bg-blue-50 text-blue-700 border-blue-200",
+                email: "bg-indigo-50 text-indigo-700 border-indigo-200",
+                resources: "bg-teal-50 text-teal-700 border-teal-200",
+                budget: "bg-emerald-50 text-emerald-700 border-emerald-200",
+                targets: "bg-purple-50 text-purple-700 border-purple-200",
+                developer: "bg-amber-50 text-amber-700 border-amber-200",
+                auth: "bg-slate-100 text-slate-700 border-slate-200",
+                ai: "bg-fuchsia-50 text-fuchsia-700 border-fuchsia-200",
+                journey: "bg-cyan-50 text-cyan-700 border-cyan-200",
+              };
+
+              const handleExportActivityCsv = () => {
+                const headers = ["Timestamp", "User", "Role", "Area", "Action", "Summary", "Target", "Details"];
+                const escapeCell = (val: string) => `"${val.replace(/"/g, '""')}"`;
+                const rows = filteredLogs.map(entry => [
+                  entry.timestamp,
+                  entry.actor,
+                  entry.actorRole,
+                  entry.area,
+                  entry.action,
+                  entry.summary,
+                  entry.targetLabel || entry.targetId || "",
+                  entry.details ? Object.entries(entry.details).map(([k, v]) => `${k}=${v}`).join("; ") : ""
+                ].map(cell => escapeCell(String(cell))).join(","));
+
+                const csv = [headers.join(","), ...rows].join("\n");
+                const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+                const url = URL.createObjectURL(blob);
+                const anchor = document.createElement("a");
+                anchor.href = url;
+                anchor.download = `platform-activity-log-${new Date().toISOString().slice(0, 10)}.csv`;
+                document.body.appendChild(anchor);
+                anchor.click();
+                document.body.removeChild(anchor);
+                URL.revokeObjectURL(url);
+              };
+
+              const handleClearLogs = async () => {
+                if (!window.confirm("Clear all recorded platform activity logs? A fresh clear event will be recorded.")) {
+                  return;
+                }
+                setIsClearingLogs(true);
+                try {
+                  await clearActivityLogs(currentUser);
+                  setSaveStatus({ type: 'success', message: 'Platform activity logs cleared.' });
+                } catch (err: any) {
+                  setSaveStatus({ type: 'error', message: 'Failed to clear logs: ' + err.message });
+                } finally {
+                  setIsClearingLogs(false);
+                  setTimeout(() => setSaveStatus({ type: null, message: '' }), 3500);
+                }
+              };
+
+              const latestEntry = activityLogs[0];
+
+              return (
+                <>
+                  {/* Header Card */}
+                  <div className="bg-white rounded-3xl border border-slate-200 shadow-sm p-6 sm:p-8 space-y-6">
+                    <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                      <div>
+                        <div className="flex items-center gap-2.5 flex-wrap">
+                          <h3 className="text-xl font-bold text-slate-900 flex items-center gap-2">
+                            <Activity className="w-5 h-5 text-emerald-600" />
+                            Platform Activity Log
+                          </h3>
+                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-[11px] font-bold text-emerald-700">
+                            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+                            Live Sync
+                          </span>
+                        </div>
+                        <p className="text-sm text-slate-500 mt-1">
+                          Real-time audit trail of user changes across Participants, Batch &amp; ROI Budget, Targets, Resources, Emails, and Developer Config (last 400 events).
+                        </p>
+                      </div>
+
+                      <div className="flex items-center gap-2.5 flex-wrap">
+                        <button
+                          onClick={handleExportActivityCsv}
+                          disabled={filteredLogs.length === 0}
+                          className="px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-50 text-xs font-semibold text-slate-700 flex items-center gap-1.5 transition-colors"
+                        >
+                          <Download className="w-3.5 h-3.5 text-slate-500" />
+                          Export CSV ({filteredLogs.length})
+                        </button>
+                        <button
+                          onClick={handleClearLogs}
+                          disabled={isClearingLogs || activityLogs.length === 0}
+                          className="px-3.5 py-2 rounded-xl border border-red-200 bg-red-50 hover:bg-red-100 disabled:opacity-50 text-xs font-semibold text-red-700 flex items-center gap-1.5 transition-colors"
+                        >
+                          {isClearingLogs ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}
+                          Clear Log
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Summary Strip */}
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200">
+                        <p className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Recorded Events</p>
+                        <p className="text-2xl font-bold text-slate-900 mt-1">{activityLogs.length}</p>
+                        <p className="text-xs text-slate-500 mt-0.5">Showing {filteredLogs.length} matching filters</p>
+                      </div>
+                      <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200">
+                        <p className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Active Users Logged</p>
+                        <p className="text-2xl font-bold text-slate-900 mt-1">{uniqueActors.length}</p>
+                        <p className="text-xs text-slate-500 mt-0.5 truncate">
+                          {uniqueActors.length > 0 ? uniqueActors.join(", ") : "No activity recorded yet"}
+                        </p>
+                      </div>
+                      <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200">
+                        <p className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Latest Activity</p>
+                        {latestEntry ? (
+                          <>
+                            <p className="text-sm font-bold text-slate-900 mt-1 truncate">{latestEntry.action}</p>
+                            <p className="text-xs text-slate-500 mt-0.5 truncate">
+                              by {latestEntry.actor} · {new Date(latestEntry.timestamp).toLocaleString()}
+                            </p>
+                          </>
+                        ) : (
+                          <p className="text-sm font-medium text-slate-400 mt-1">Waiting for platform changes…</p>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Filter Bar */}
+                    <div className="grid grid-cols-1 md:grid-cols-12 gap-3 pt-2 border-t border-slate-100">
+                      <div className="md:col-span-6 relative">
+                        <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                        <input
+                          type="text"
+                          value={activitySearch}
+                          onChange={(e) => setActivitySearch(e.target.value)}
+                          placeholder="Search by user, participant, action, batch, field..."
+                          className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500"
+                        />
+                      </div>
+
+                      <div className="md:col-span-3 relative">
+                        <Filter className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <select
+                          value={activityAreaFilter}
+                          onChange={(e) => setActivityAreaFilter(e.target.value as ActivityArea | "all")}
+                          className="w-full pl-8 pr-3 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500"
+                        >
+                          <option value="all">All Areas</option>
+                          <option value="participants">Participants</option>
+                          <option value="budget">Budget &amp; ROI</option>
+                          <option value="targets">Targets</option>
+                          <option value="resources">Resources</option>
+                          <option value="email">Email &amp; Calendar</option>
+                          <option value="journey">Batch Journey</option>
+                          <option value="ai">AI Ingestion</option>
+                          <option value="developer">Developer Config</option>
+                          <option value="auth">Sign In / Sign Out</option>
+                        </select>
+                      </div>
+
+                      <div className="md:col-span-3 flex gap-2">
+                        <select
+                          value={activityActorFilter}
+                          onChange={(e) => setActivityActorFilter(e.target.value)}
+                          className="w-full px-3 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500"
+                        >
+                          <option value="all">All Users</option>
+                          {uniqueActors.map(actor => (
+                            <option key={actor} value={actor}>{actor}</option>
+                          ))}
+                        </select>
+                        {(activitySearch || activityAreaFilter !== "all" || activityActorFilter !== "all") && (
+                          <button
+                            onClick={() => {
+                              setActivitySearch("");
+                              setActivityAreaFilter("all");
+                              setActivityActorFilter("all");
+                            }}
+                            className="px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-100 whitespace-nowrap"
+                            title="Reset Filters"
+                          >
+                            Reset
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Activity Feed */}
+                  <div className="bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden">
+                    {filteredLogs.length === 0 ? (
+                      <div className="p-12 text-center space-y-2">
+                        <Activity className="w-10 h-10 text-slate-300 mx-auto" />
+                        <p className="text-sm font-semibold text-slate-700">
+                          {activityLogs.length === 0 ? "No platform activity recorded yet" : "No log entries match your current filters"}
+                        </p>
+                        <p className="text-xs text-slate-500">
+                          {activityLogs.length === 0
+                            ? "Any edit across Participants, Budget, Targets, Resources, Emails, or Developer Config will appear here immediately."
+                            : "Try clearing the search query or changing the selected user/area filter."}
+                        </p>
+                      </div>
+                    ) : (
+                      <div className="divide-y divide-slate-100 max-h-[680px] overflow-y-auto">
+                        {filteredLogs.map((entry) => {
+                          const badgeClass = areaBadgeStyles[entry.area] || "bg-slate-100 text-slate-700 border-slate-200";
+                          return (
+                            <div key={entry.id} className="p-4 sm:px-6 hover:bg-slate-50/70 transition-colors">
+                              <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2">
+                                <div className="space-y-1.5 min-w-0">
+                                  <div className="flex items-center gap-2 flex-wrap">
+                                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider border ${badgeClass}`}>
+                                      {entry.area}
+                                    </span>
+                                    <span className="text-sm font-bold text-slate-900">
+                                      {entry.action}
+                                    </span>
+                                    {entry.targetLabel && (
+                                      <span className="px-2 py-0.5 rounded-lg bg-slate-100 text-slate-700 text-[11px] font-medium truncate max-w-xs">
+                                        {entry.targetLabel}
+                                      </span>
+                                    )}
+                                  </div>
+
+                                  <p className="text-sm text-slate-600 leading-relaxed">
+                                    {entry.summary}
+                                  </p>
+
+                                  {entry.details && Object.keys(entry.details).length > 0 && (
+                                    <div className="flex flex-wrap gap-1.5 pt-0.5">
+                                      {Object.entries(entry.details).map(([k, v]) => (
+                                        <span
+                                          key={k}
+                                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-100/80 border border-slate-200 text-[11px] text-slate-600 font-mono"
+                                        >
+                                          <span className="text-slate-400">{k}:</span>
+                                          <span className="font-semibold text-slate-700">{String(v)}</span>
+                                        </span>
+                                      ))}
+                                    </div>
+                                  )}
+                                </div>
+
+                                <div className="flex sm:flex-col items-center sm:items-end gap-2 sm:gap-1 shrink-0 text-right">
+                                  <div className="flex items-center gap-1.5">
+                                    <span className="px-2 py-0.5 rounded-full bg-slate-900 text-white text-[11px] font-semibold">
+                                      {entry.actor}
+                                    </span>
+                                    <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                                      {entry.actorRole === 'client_partner' ? 'Client Partner' : entry.actorRole}
+                                    </span>
+                                  </div>
+                                  <span className="text-[11px] text-slate-400 flex items-center gap-1 font-mono">
+                                    <Clock className="w-3 h-3" />
+                                    {new Date(entry.timestamp).toLocaleString()}
+                                  </span>
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                </>
+              );
+            })()}
           </motion.div>
         )}
       </AnimatePresence>

@@ -13,6 +13,7 @@ import {
 import { saveAs } from "file-saver";
 import Papa from "papaparse";
 import TeamTargetsDashboard from "./TeamTargetsDashboard";
+import { logActivity } from "../utils/activityLogger";
 
 // Default Channel Targets
 const DEFAULT_CHANNEL_TARGETS = [
@@ -520,6 +521,12 @@ export default function TargetsView({ currentUser = "admin" }: { currentUser?: s
     if (window.confirm("Reset lead source targets back to default initial values?")) {
       setChannelTargets(DEFAULT_CHANNEL_TARGETS);
       setTempTargets(DEFAULT_CHANNEL_TARGETS);
+      void logActivity({
+        actor: currentUser,
+        area: 'targets',
+        action: 'Reset lead targets',
+        summary: 'Reset 5-month lead source targets to default values',
+      });
     }
   };
 
@@ -527,6 +534,14 @@ export default function TargetsView({ currentUser = "admin" }: { currentUser?: s
   const handleSaveTargets = () => {
     setChannelTargets(tempTargets);
     setIsEditingTargets(false);
+    const total = tempTargets.reduce((sum: number, c: any) => sum + Number(c.target || 0), 0);
+    void logActivity({
+      actor: currentUser,
+      area: 'targets',
+      action: 'Updated lead source targets',
+      summary: `Updated 5-month lead targets (total ${total.toLocaleString()} leads)`,
+      details: { totalTarget: total },
+    });
   };
 
   // Export CSV of Targets & Actuals

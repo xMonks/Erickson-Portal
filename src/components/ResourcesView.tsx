@@ -4,6 +4,7 @@ import { db } from '../firebase';
 import { motion, AnimatePresence } from 'motion/react';
 import { Search, Users, Mail, Loader2, CheckCircle2, AlertCircle, Eye, Send, BookOpen, ExternalLink, MessageCircle, Layers, ChevronDown, Check, X, Filter, Code, RotateCcw, Edit, RefreshCw, AlertTriangle, ArrowRight, Terminal, Copy, Download, Trash2, Maximize2, Minimize2, FileText, ChevronUp, Clock, Info, ShieldAlert } from 'lucide-react';
 import { matchesClientPartner } from '../utils/clientPartner';
+import { logActivity } from '../utils/activityLogger';
 
 export interface DispatchLogEntry {
   id: string;
@@ -1676,6 +1677,14 @@ export default function ResourcesView({
       setCustomTemplates(nextCustom);
       setShowEditModal(false);
       setStatus({ type: 'success', message: 'Template custom code saved successfully.' });
+      void logActivity({
+        actor: currentUser,
+        area: 'resources',
+        action: 'Updated resource template',
+        summary: `Saved custom edits for "${editName}" (${selectedTemplateId})`,
+        targetId: selectedTemplateId,
+        targetLabel: editName,
+      });
     } catch (err) {
       console.error("Error saving custom template:", err);
       setStatus({ type: 'error', message: 'Failed to save template custom code.' });
@@ -1698,6 +1707,13 @@ export default function ResourcesView({
       setCustomTemplates(nextCustom);
       setShowEditModal(false);
       setStatus({ type: 'success', message: 'Template restored to default code.' });
+      void logActivity({
+        actor: currentUser,
+        area: 'resources',
+        action: 'Reset resource template',
+        summary: `Restored default template code for ${selectedTemplateId}`,
+        targetId: selectedTemplateId,
+      });
     } catch (err) {
       console.error("Error resetting custom template:", err);
       setStatus({ type: 'error', message: 'Failed to restore template to default.' });
@@ -2035,6 +2051,16 @@ export default function ResourcesView({
 
     setFinalReport(reportObj);
     setShowReportModal(true);
+
+    void logActivity({
+      actor: currentUser,
+      area: 'resources',
+      action: 'Dispatched resource template',
+      summary: `Sent "${selectedTemplate.name}" to ${targets.length} recipient(s): ${successCount} delivered, ${failCount} failed, ${skippedCount} skipped`,
+      targetId: selectedTemplate.id,
+      targetLabel: selectedTemplate.name,
+      details: { delivered: successCount, failed: failCount, skipped: skippedCount, sender: selectedSender },
+    });
 
     if (fatalAuthError) {
       setSenderStatus({
