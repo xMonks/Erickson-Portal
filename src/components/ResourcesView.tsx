@@ -5,6 +5,14 @@ import { motion, AnimatePresence } from 'motion/react';
 import { Search, Users, Mail, Loader2, CheckCircle2, AlertCircle, Eye, Send, BookOpen, ExternalLink, MessageCircle, Layers, ChevronDown, Check, X, Filter, Code, RotateCcw, Edit, RefreshCw, AlertTriangle, ArrowRight, Terminal, Copy, Download, Trash2, Maximize2, Minimize2, FileText, ChevronUp, Clock, Info, ShieldAlert } from 'lucide-react';
 import { matchesClientPartner } from '../utils/clientPartner';
 import { logActivity } from '../utils/activityLogger';
+import {
+  EmailTemplateVariables,
+  isFullHtmlTemplate,
+  JOURNEY_ADVANCED_TEMPLATES,
+  renderTemplateSubject,
+  renderTemplateVariables,
+  ResourceEmailTemplate,
+} from '../shared/emailTemplates';
 
 export interface DispatchLogEntry {
   id: string;
@@ -52,14 +60,7 @@ interface Participant {
   clientPartner?: string;
 }
 
-interface Template {
-  id: string;
-  name: string;
-  subject: string;
-  headerImage: string;
-  headerLink?: string;
-  content: string;
-}
+export type Template = ResourceEmailTemplate;
 
 interface Video {
   id: string;
@@ -1326,6 +1327,134 @@ Button Register Now : https://us02web.zoom.us/meeting/register/YijnmjVARqaL3bkOo
   }
 ];
 
+export const ALL_BUILTIN_TEMPLATES: Template[] = [
+  ...TEMPLATES,
+  ...JOURNEY_ADVANCED_TEMPLATES,
+];
+
+export function buildResourceTemplateHtml(
+  participantName: string,
+  template: Template,
+  vars: EmailTemplateVariables = {},
+  latestVideos: Video[] = [],
+  settings: any = null
+): string {
+  const mergedVars: EmailTemplateVariables = {
+    firstName: vars.firstName || participantName,
+    fullName: vars.fullName || participantName,
+    ...vars,
+  };
+
+  if (template.id === 'tasc-upcoming' || isFullHtmlTemplate(template.content)) {
+    return renderTemplateVariables(template.content, mergedVars);
+  }
+
+  const contentHtml = renderTemplateVariables(template.content, mergedVars)
+    .replace(`Hi ${mergedVars.firstName},`, `<p style="font-size: 16px; margin-bottom: 20px;">Hi ${mergedVars.firstName},</p>`)
+    .split('\n\n')
+    .map(para => {
+      if (para.includes('📝 Blogs') || para.includes('📘 Ebooks')) {
+        return `<h3 style="color: #0056b3; margin-top: 28px; margin-bottom: 12px; font-size: 18px;">${para.trim()}</h3>`;
+      }
+
+      if (para.trim().startsWith('🎯')) {
+        return `<h2 style="color: #0f172a; margin-top: 8px; margin-bottom: 16px; font-size: 20px; font-weight: 800;">${para.trim()}</h2>`;
+      }
+
+      if (para.includes('[VIDEOS_GRID]')) {
+        if (latestVideos.length === 0) return `<div style="text-align: center; padding: 20px; color: #94a3b8; font-style: italic;">Loading latest videos...</div>`;
+
+        const videoCards = latestVideos.map(video => `
+          <div style="width: 48%; display: inline-block; vertical-align: top; margin-bottom: 24px; margin-right: 2%;">
+            <a href="${video.url}" style="text-decoration: none; color: inherit; display: block;">
+              <img src="${video.thumbnail}" alt="${video.title}" style="width: 100%; border-radius: 8px; margin-bottom: 12px; box-shadow: 0 2px 4px rgba(0,0,0,0.1);" referrerPolicy="no-referrer">
+              <div style="font-weight: 600; font-size: 13px; color: #1e293b; line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; height: 36px;">
+                ${video.title}
+              </div>
+            </a>
+          </div>
+        `).join('');
+
+        return `
+          <div style="margin: 24px 0;">
+            ${videoCards}
+            <div style="clear: both;"></div>
+          </div>
+        `;
+      }
+
+      if (para.trim().startsWith('•') || para.trim().startsWith('✨')) {
+        const items = para.trim().split('\n').map(item => `
+          <li style="margin-bottom: 8px; padding-left: 4px;">${item.trim()}</li>
+        `).join('');
+        return `<ul style="padding-left: 4px; list-style-type: none; color: #475569; margin-bottom: 20px;">${items}</ul>`;
+      }
+
+      if (para.includes('📅') || para.includes('⏰') || para.includes('💻')) {
+        const lines = para.split('\n').map(line => `
+          <div style="margin-bottom: 6px; font-weight: 600; color: #1e293b; font-size: 15px;">${line.trim()}</div>
+        `).join('');
+        return `
+          <div style="margin: 24px 0; padding: 18px 24px; background: #f0fdf4; border-left: 4px solid #16a34a; border-radius: 10px;">
+            ${lines}
+          </div>
+        `;
+      }
+
+      if (para.trim().startsWith('Button') || para.trim().startsWith('👉') || /^(Register Now|Join Now):/i.test(para.trim())) {
+        const match = para.match(/(?:Button|👉)?\s*(.+?)\s*:\s*(https?:\/\/\S+)/i);
+        if (match) {
+          const label = match[1].trim();
+          let url = match[2].trim();
+
+          if (settings?.gratitudeDiariesLink && label.includes('Gratitude Diaries')) {
+            url = settings.gratitudeDiariesLink;
+          }
+
+          return `
+            <div style="margin: 32px 0; text-align: center;">
+              <a href="${url}" style="background-color: #0056b3; color: #ffffff; padding: 14px 28px; border-radius: 10px; text-decoration: none; font-weight: 700; display: inline-block; font-size: 16px; box-shadow: 0 4px 6px -1px rgba(0, 86, 179, 0.2);">
+                ${label}
+              </a>
+            </div>
+          `;
+        }
+      }
+
+      const lines = para.split('\n').map(line => {
+        if (line.includes('xmonks.com') || line.includes('erickson.co.in')) {
+          const urlMatch = line.match(/(https?:\/\/\S+|xmonks\.com\/\S+)/);
+          if (urlMatch) {
+            const matchedUrl = urlMatch[1];
+            const fullUrl = matchedUrl.startsWith('http') ? matchedUrl : `https://${matchedUrl}`;
+            return `<div style="margin-bottom: 8px;"><a href="${fullUrl}" style="color: #0056b3; text-decoration: none; font-weight: 500;">${line.trim()}</a></div>`;
+          }
+        }
+        return `<div style="margin-bottom: 4px;">${line.trim()}</div>`;
+      }).join('');
+
+      return `<div style="margin-bottom: 20px; font-size: 15px; color: #334155;">${lines}</div>`;
+    })
+    .join('');
+
+  return `
+    <div style="font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; line-height: 1.6; color: #334155; max-width: 600px; margin: 0 auto; border: 1px solid #e2e8f0; border-radius: 16px; overflow: hidden; background: #ffffff;">
+      ${template.headerImage ? `
+        ${template.headerLink ? `<a href="${template.headerLink}" style="display: block;">` : ''}
+          <img src="${template.headerImage}" alt="Header" style="width: 100%; height: auto; display: block;" referrerPolicy="no-referrer">
+        ${template.headerLink ? '</a>' : ''}
+      ` : ''}
+      <div style="padding: 32px 40px;">
+        ${contentHtml}
+        <div style="margin-top: 40px; padding-top: 24px; border-top: 1px solid #f1f5f9; text-align: center;">
+          <p style="margin-bottom: 4px; font-weight: 700; color: #1e293b;">Erickson Coaching India</p>
+          <p style="margin: 0; font-size: 13px; color: #94a3b8; letter-spacing: 0.02em;">Transforming lives through coaching excellence</p>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
 export default function ResourcesView({ 
   currentUser, 
   onNavigateToDeveloper 
@@ -1337,9 +1466,11 @@ export default function ResourcesView({
   const [loading, setLoading] = useState(true);
   
   const [customTemplates, setCustomTemplates] = useState<Record<string, Partial<Template>>>({});
-  const [selectedTemplateId, setSelectedTemplateId] = useState<string>(TEMPLATES[0].id);
+  const [selectedTemplateId, setSelectedTemplateId] = useState<string>(ALL_BUILTIN_TEMPLATES[0].id);
   const [isSavingTemplate, setIsSavingTemplate] = useState(false);
   const [showEditModal, setShowEditModal] = useState(false);
+  const [isCreatingNewTemplate, setIsCreatingNewTemplate] = useState(false);
+  const [editingTemplateTargetId, setEditingTemplateTargetId] = useState<string>('');
 
   // Form states for editing
   const [editSubject, setEditSubject] = useState('');
@@ -1349,12 +1480,14 @@ export default function ResourcesView({
   const [editName, setEditName] = useState('');
 
   const templates = useMemo(() => {
-    return TEMPLATES.map(t => {
-      if (customTemplates[t.id]) {
-        return { ...t, ...customTemplates[t.id] };
-      }
-      return t;
-    });
+    const builtIn = ALL_BUILTIN_TEMPLATES.map((t) =>
+      customTemplates[t.id] ? { ...t, ...customTemplates[t.id] } : t
+    );
+    const builtInIds = new Set(ALL_BUILTIN_TEMPLATES.map((t) => t.id));
+    const userCreated = (Object.values(customTemplates) as Array<Partial<Template>>)
+      .filter((ct): ct is Template => Boolean(ct?.id && !builtInIds.has(ct.id) && ct.name && ct.content))
+      .map((ct) => ({ ...ct, isCustom: true }));
+    return [...builtIn, ...userCreated];
   }, [customTemplates]);
 
   const selectedTemplate = useMemo(() => {
@@ -1658,32 +1791,92 @@ export default function ResourcesView({
     setSelectedIds([]);
   };
 
+  const handleOpenNewTemplateModal = () => {
+    const newId = `custom_${Date.now()}`;
+    setIsCreatingNewTemplate(true);
+    setEditingTemplateTargetId(newId);
+    setEditName('Custom Program Communication');
+    setEditSubject('Important Update — {{BATCH_NAME}}');
+    setEditHeaderImage('');
+    setEditHeaderLink('');
+    setEditContent(`<!doctype html>
+<html lang="en">
+<head><meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0" /></head>
+<body style="margin:0;padding:24px;background-color:#0b2535;font-family:'Segoe UI',Arial,sans-serif;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+    <tr><td align="center">
+      <table role="presentation" width="620" cellpadding="0" cellspacing="0" style="max-width:620px;width:100%;background:#ffffff;border-radius:16px;overflow:hidden;">
+        <tr>
+          <td style="background:linear-gradient(135deg,#083b48 0%,#1d4ed8 100%);padding:30px 32px;color:#ffffff;">
+            <span style="display:inline-block;background:rgba(255,255,255,0.16);padding:4px 10px;border-radius:999px;font-size:11px;font-weight:700;text-transform:uppercase;">{{BATCH_NAME}}</span>
+            <h1 style="margin:12px 0 6px;font-size:24px;font-weight:800;">Erickson Coaching India Update</h1>
+            <p style="margin:0;font-size:13px;color:#dbeafe;">Cohort Update &bull; {{BATCH_START_DATE}}</p>
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:28px 32px;color:#334155;font-size:14px;line-height:1.65;">
+            <p style="margin:0 0 12px;font-weight:700;color:#0f172a;">Dear {{FIRST_NAME}},</p>
+            <p style="margin:0 0 16px;">Write your announcement or milestone details here.</p>
+            <a href="{{GOOGLE_FORM_URL}}" style="display:inline-block;background:#2563eb;color:#ffffff;padding:11px 22px;border-radius:10px;font-weight:700;font-size:13px;text-decoration:none;">Take Action &rarr;</a>
+          </td>
+        </tr>
+      </table>
+    </td></tr>
+  </table>
+</body>
+</html>`);
+    setShowEditModal(true);
+  };
+
+  const handleOpenEditModal = () => {
+    setIsCreatingNewTemplate(false);
+    setEditingTemplateTargetId(selectedTemplate.id);
+    setEditName(selectedTemplate.name);
+    setEditSubject(selectedTemplate.subject);
+    setEditHeaderImage(selectedTemplate.headerImage || '');
+    setEditHeaderLink(selectedTemplate.headerLink || '');
+    setEditContent(selectedTemplate.content);
+    setShowEditModal(true);
+  };
+
   const handleSaveTemplate = async () => {
+    const targetId = editingTemplateTargetId || selectedTemplateId;
+    if (!editName.trim()) {
+      alert('Template name is required.');
+      return;
+    }
     setIsSavingTemplate(true);
     try {
       const nextCustom = {
         ...customTemplates,
-        [selectedTemplateId]: {
-          name: editName,
+        [targetId]: {
+          id: targetId,
+          name: editName.trim(),
           subject: editSubject,
           headerImage: editHeaderImage,
           headerLink: editHeaderLink,
           content: editContent,
-          id: selectedTemplateId
+          ...(isCreatingNewTemplate || selectedTemplate.isCustom
+            ? { isCustom: true, category: 'journey' as const }
+            : selectedTemplate.category
+            ? { category: selectedTemplate.category }
+            : {}),
         }
       };
       const docRef = doc(db, 'settings', 'customTemplates');
       await setDoc(docRef, nextCustom);
       setCustomTemplates(nextCustom);
+      setSelectedTemplateId(targetId);
       setShowEditModal(false);
-      setStatus({ type: 'success', message: 'Template custom code saved successfully.' });
+      setIsCreatingNewTemplate(false);
+      setStatus({ type: 'success', message: 'Template saved successfully to Resource Center.' });
       void logActivity({
         actor: currentUser,
         area: 'resources',
-        action: 'Updated resource template',
-        summary: `Saved custom edits for "${editName}" (${selectedTemplateId})`,
-        targetId: selectedTemplateId,
-        targetLabel: editName,
+        action: isCreatingNewTemplate ? 'Created custom resource template' : 'Updated resource template',
+        summary: `${isCreatingNewTemplate ? 'Created' : 'Saved custom edits for'} "${editName.trim()}" (${targetId})`,
+        targetId,
+        targetLabel: editName.trim(),
       });
     } catch (err) {
       console.error("Error saving custom template:", err);
@@ -1695,24 +1888,35 @@ export default function ResourcesView({
   };
 
   const handleResetTemplate = async () => {
-    if (!window.confirm('Are you sure you want to restore the default HTML code for this template? Any custom edits will be permanently lost.')) {
+    const targetId = editingTemplateTargetId || selectedTemplateId;
+    const isUserCustom = !ALL_BUILTIN_TEMPLATES.some((t) => t.id === targetId);
+    const confirmMsg = isUserCustom
+      ? 'Are you sure you want to permanently delete this custom template?'
+      : 'Are you sure you want to restore the default HTML code for this template? Any custom edits will be permanently lost.';
+    if (!window.confirm(confirmMsg)) {
       return;
     }
     setIsSavingTemplate(true);
     try {
       const nextCustom = { ...customTemplates };
-      delete nextCustom[selectedTemplateId];
+      delete nextCustom[targetId];
       const docRef = doc(db, 'settings', 'customTemplates');
       await setDoc(docRef, nextCustom);
       setCustomTemplates(nextCustom);
+      if (isUserCustom) {
+        setSelectedTemplateId(ALL_BUILTIN_TEMPLATES[0].id);
+      }
       setShowEditModal(false);
-      setStatus({ type: 'success', message: 'Template restored to default code.' });
+      setStatus({
+        type: 'success',
+        message: isUserCustom ? 'Custom template deleted.' : 'Template restored to default code.',
+      });
       void logActivity({
         actor: currentUser,
         area: 'resources',
-        action: 'Reset resource template',
-        summary: `Restored default template code for ${selectedTemplateId}`,
-        targetId: selectedTemplateId,
+        action: isUserCustom ? 'Deleted custom template' : 'Reset resource template',
+        summary: `${isUserCustom ? 'Deleted' : 'Restored default template code for'} ${targetId}`,
+        targetId,
       });
     } catch (err) {
       console.error("Error resetting custom template:", err);
@@ -1723,122 +1927,8 @@ export default function ResourcesView({
     }
   };
 
-  const getTemplateHtml = (participantName: string, template: Template) => {
-    if (template.id === 'tasc-upcoming') {
-      return template.content
-        .replace(/\{\{FIRST_NAME\}\}/g, participantName)
-        .replace(/<Name>/g, participantName);
-    }
-    const contentHtml = template.content
-      .replace('Hi <Name>,', `<p style="font-size: 16px; margin-bottom: 20px;">Hi ${participantName},</p>`)
-      .split('\n\n')
-      .map(para => {
-        // Special headers
-        if (para.includes('📝 Blogs') || para.includes('📘 Ebooks')) {
-          return `<h3 style="color: #0056b3; margin-top: 28px; margin-bottom: 12px; font-size: 18px;">${para.trim()}</h3>`;
-        }
-
-        if (para.trim().startsWith('🎯')) {
-          return `<h2 style="color: #0f172a; margin-top: 8px; margin-bottom: 16px; font-size: 20px; font-weight: 800;">${para.trim()}</h2>`;
-        }
-        
-        // Videos Grid detection
-        if (para.includes('[VIDEOS_GRID]')) {
-            if (latestVideos.length === 0) return `<div style="text-align: center; padding: 20px; color: #94a3b8; font-style: italic;">Loading latest videos...</div>`;
-            
-            const videoCards = latestVideos.map(video => `
-                <div style="width: 48%; display: inline-block; vertical-align: top; margin-bottom: 24px; margin-right: 2%;">
-                    <a href="${video.url}" style="text-decoration: none; color: inherit; display: block;">
-                        <img src="${video.thumbnail}" alt="${video.title}" style="width: 100%; border-radius: 8px; margin-bottom: 12px; box-shadow: 0 2px 4px rgba(0,0,0,0.1);" referrerPolicy="no-referrer">
-                        <div style="font-weight: 600; font-size: 13px; color: #1e293b; line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; height: 36px;">
-                            ${video.title}
-                        </div>
-                    </a>
-                </div>
-            `).join('');
-            
-            return `
-                <div style="margin: 24px 0;">
-                    ${videoCards}
-                    <div style="clear: both;"></div>
-                </div>
-            `;
-        }
-        
-        // Bullet points
-        if (para.trim().startsWith('•') || para.trim().startsWith('✨')) {
-            const items = para.trim().split('\n').map(item => `
-                <li style="margin-bottom: 8px; padding-left: 4px;">${item.trim()}</li>
-            `).join('');
-            return `<ul style="padding-left: 4px; list-style-type: none; color: #475569; margin-bottom: 20px;">${items}</ul>`;
-        }
-
-        // Schedule / Event Details Box
-        if (para.includes('📅') || para.includes('⏰') || para.includes('💻')) {
-            const lines = para.split('\n').map(line => `
-                <div style="margin-bottom: 6px; font-weight: 600; color: #1e293b; font-size: 15px;">${line.trim()}</div>
-            `).join('');
-            return `
-                <div style="margin: 24px 0; padding: 18px 24px; background: #f0fdf4; border-left: 4px solid #16a34a; border-radius: 10px;">
-                    ${lines}
-                </div>
-            `;
-        }
-
-        // Button detection
-        if (para.trim().startsWith('Button') || para.trim().startsWith('👉') || /^(Register Now|Join Now):/i.test(para.trim())) {
-            const match = para.match(/(?:Button|👉)?\s*(.+?)\s*:\s*(https?:\/\/\S+)/i);
-            if (match) {
-                const label = match[1].trim();
-                let url = match[2].trim();
-                
-                if (settings?.gratitudeDiariesLink && label.includes('Gratitude Diaries')) {
-                   url = settings.gratitudeDiariesLink;
-                }
-                
-                return `
-                    <div style="margin: 32px 0; text-align: center;">
-                        <a href="${url}" style="background-color: #0056b3; color: #ffffff; padding: 14px 28px; border-radius: 10px; text-decoration: none; font-weight: 700; display: inline-block; font-size: 16px; box-shadow: 0 4px 6px -1px rgba(0, 86, 179, 0.2);">
-                            ${label}
-                        </a>
-                    </div>
-                `;
-            }
-        }
-        
-        // Convert URLs to clickable links and handle regular lines
-        const lines = para.split('\n').map(line => {
-             // Basic URL detection for xmonks.com and other links
-             if (line.includes('xmonks.com') || line.includes('erickson.co.in')) {
-                 const urlMatch = line.match(/(https?:\/\/\S+|xmonks\.com\/\S+)/);
-                 if (urlMatch) {
-                    const matchedUrl = urlMatch[1];
-                    const fullUrl = matchedUrl.startsWith('http') ? matchedUrl : `https://${matchedUrl}`;
-                    return `<div style="margin-bottom: 8px;"><a href="${fullUrl}" style="color: #0056b3; text-decoration: none; font-weight: 500;">${line.trim()}</a></div>`;
-                 }
-             }
-             return `<div style="margin-bottom: 4px;">${line.trim()}</div>`;
-        }).join('');
-        
-        return `<div style="margin-bottom: 20px; font-size: 15px; color: #334155;">${lines}</div>`;
-      })
-      .join('');
-
-    return `
-      <div style="font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; line-height: 1.6; color: #334155; max-width: 600px; margin: 0 auto; border: 1px solid #e2e8f0; border-radius: 16px; overflow: hidden; background: #ffffff;">
-        ${template.headerLink ? `<a href="${template.headerLink}" style="display: block;">` : ''}
-          <img src="${template.headerImage}" alt="Header" style="width: 100%; height: auto; display: block;" referrerPolicy="no-referrer">
-        ${template.headerLink ? '</a>' : ''}
-        <div style="padding: 32px 40px;">
-          ${contentHtml}
-          <div style="margin-top: 40px; padding-top: 24px; border-top: 1px solid #f1f5f9; text-align: center;">
-            <p style="margin-bottom: 4px; font-weight: 700; color: #1e293b;">Erickson Coaching India</p>
-            <p style="margin: 0; font-size: 13px; color: #94a3b8; letter-spacing: 0.02em;">Transforming lives through coaching excellence</p>
-          </div>
-        </div>
-      </div>
-    `;
-  };
+  const getTemplateHtml = (participantName: string, template: Template) =>
+    buildResourceTemplateHtml(participantName, template, {}, latestVideos, settings);
 
   const handleBulkSend = async () => {
     if (selectedIds.length === 0) return;
@@ -1909,13 +1999,29 @@ export default function ResourcesView({
 
       const t0 = Date.now();
       try {
-        const html = getTemplateHtml(participant.firstName, selectedTemplate);
+        const vars: EmailTemplateVariables = {
+          firstName: participant.firstName || participantFullName,
+          fullName: participantFullName,
+          batchName: participant.batchNumber ? `Batch ${participant.batchNumber}` : 'TASC Cohort',
+          batchStartDate: settings?.batchStartDate || undefined,
+          zoomLink: settings?.zoomLink || undefined,
+          zoomMeetingId: settings?.zoomMeetingId || undefined,
+          zoomPasscode: settings?.zoomPasscode || undefined,
+        };
+        const html = buildResourceTemplateHtml(
+          participant.firstName || participantFullName,
+          selectedTemplate,
+          vars,
+          latestVideos,
+          settings
+        );
+        const subject = renderTemplateSubject(selectedTemplate.subject, vars);
         const response = await fetch('/api/send-generic-email', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             to: participant.email,
-            subject: selectedTemplate.subject,
+            subject,
             html,
             senderId: selectedSender
           })
@@ -2104,22 +2210,43 @@ export default function ResourcesView({
         {/* Template Selector */}
         <div className="lg:col-span-1 space-y-6">
           <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4">
-            <h3 className="font-bold text-slate-900 flex items-center gap-2">
-              <BookOpen className="w-5 h-5 text-blue-600" />
-              Templates
-            </h3>
-            <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="font-bold text-slate-900 flex items-center gap-2">
+                <BookOpen className="w-5 h-5 text-blue-600" />
+                Templates ({templates.length})
+              </h3>
+              <button
+                type="button"
+                onClick={handleOpenNewTemplateModal}
+                className="px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold cursor-pointer transition-colors"
+              >
+                + New Template
+              </button>
+            </div>
+            <div className="space-y-2 max-h-[420px] overflow-y-auto pr-1 custom-scrollbar">
               {templates.map(t => (
                 <button
                   key={t.id}
                   onClick={() => setSelectedTemplateId(t.id)}
-                  className={`w-full text-left p-4 rounded-xl border transition-all ${
+                  className={`w-full text-left p-3.5 rounded-xl border transition-all cursor-pointer ${
                     selectedTemplate.id === t.id 
                       ? 'bg-blue-50 border-blue-200 ring-2 ring-blue-500/10 text-blue-700' 
                       : 'bg-white border-slate-100 hover:border-slate-200 text-slate-600 hover:bg-slate-50'
                   }`}
                 >
-                  <p className="font-bold text-sm">{t.name}</p>
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="font-bold text-sm truncate">{t.name}</p>
+                    {t.category === 'journey' && (
+                      <span className="px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-700 text-[9px] font-extrabold uppercase shrink-0">
+                        Journey
+                      </span>
+                    )}
+                    {t.isCustom && (
+                      <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 text-[9px] font-extrabold uppercase shrink-0">
+                        Custom
+                      </span>
+                    )}
+                  </div>
                   <p className="text-xs opacity-70 truncate mt-1">{t.subject}</p>
                 </button>
               ))}
@@ -2134,7 +2261,7 @@ export default function ResourcesView({
                 Preview
               </button>
               <button
-                 onClick={() => setShowEditModal(true)}
+                 onClick={handleOpenEditModal}
                  className="py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm flex items-center justify-center gap-2 transition-all cursor-pointer shadow-sm shadow-blue-100"
               >
                 <Code className="w-4 h-4" />
@@ -3011,8 +3138,16 @@ export default function ResourcesView({
                     <X className="w-6 h-6" />
                   </button>
                 </div>
-                <div className="flex-1 overflow-y-auto p-8 bg-slate-50 custom-scrollbar">
-                   <div dangerouslySetInnerHTML={{ __html: getTemplateHtml('Participant', selectedTemplate) }} />
+                <div className="flex-1 overflow-y-auto p-4 sm:p-6 bg-slate-100 custom-scrollbar">
+                   {isFullHtmlTemplate(selectedTemplate.content) ? (
+                     <iframe
+                       title="Email Preview"
+                       srcDoc={getTemplateHtml('Participant', selectedTemplate)}
+                       className="w-full h-[65vh] rounded-2xl border border-slate-200 bg-white"
+                     />
+                   ) : (
+                     <div dangerouslySetInnerHTML={{ __html: getTemplateHtml('Participant', selectedTemplate) }} />
+                   )}
                 </div>
              </motion.div>
           </div>
@@ -3101,7 +3236,7 @@ export default function ResourcesView({
                       <div className="flex items-center justify-between mb-1.5 shrink-0">
                         <label className="block text-xs font-bold text-slate-500 uppercase tracking-wider">Template Content / HTML Code</label>
                         <span className="text-[10px] text-slate-400 font-semibold">
-                          Supports <code>&lt;Name&gt;</code> placeholder
+                          Vars: <code>{'{{FIRST_NAME}}'}</code>, <code>{'{{BATCH_NAME}}'}</code>, <code>{'{{GOOGLE_FORM_URL}}'}</code>
                         </span>
                       </div>
                       <textarea
@@ -3119,17 +3254,34 @@ export default function ResourcesView({
                       <Eye className="w-4 h-4 text-slate-400" />
                       <span className="text-xs font-bold uppercase tracking-wider">Real-time Live Preview</span>
                     </div>
-                    <div className="flex-1 bg-white border border-slate-200/80 rounded-2xl p-4 overflow-y-auto custom-scrollbar shadow-inner flex justify-center items-start min-h-[300px]">
-                      <div className="w-full scale-90 origin-top transform">
-                        <div dangerouslySetInnerHTML={{ __html: getTemplateHtml('Participant Name', {
-                          id: selectedTemplate.id,
-                          name: editName,
-                          subject: editSubject,
-                          headerImage: editHeaderImage,
-                          headerLink: editHeaderLink,
-                          content: editContent
-                        }) }} />
-                      </div>
+                    <div className="flex-1 bg-white border border-slate-200/80 rounded-2xl p-2 overflow-hidden shadow-inner min-h-[360px]">
+                      {isFullHtmlTemplate(editContent) ? (
+                        <iframe
+                          title="Live HTML Preview"
+                          srcDoc={getTemplateHtml('Participant Name', {
+                            id: editingTemplateTargetId || selectedTemplate.id,
+                            name: editName,
+                            subject: editSubject,
+                            headerImage: editHeaderImage,
+                            headerLink: editHeaderLink,
+                            content: editContent,
+                          })}
+                          className="w-full h-full min-h-[360px] rounded-xl border-0"
+                        />
+                      ) : (
+                        <div className="w-full h-full overflow-y-auto p-3 custom-scrollbar">
+                          <div className="w-full scale-90 origin-top transform">
+                            <div dangerouslySetInnerHTML={{ __html: getTemplateHtml('Participant Name', {
+                              id: editingTemplateTargetId || selectedTemplate.id,
+                              name: editName,
+                              subject: editSubject,
+                              headerImage: editHeaderImage,
+                              headerLink: editHeaderLink,
+                              content: editContent
+                            }) }} />
+                          </div>
+                        </div>
+                      )}
                     </div>
                   </div>
 
@@ -3137,15 +3289,21 @@ export default function ResourcesView({
 
                 {/* Footer Controls */}
                 <div className="px-6 py-4 bg-slate-50 border-t border-slate-100 flex items-center justify-between shrink-0">
-                  <button
-                    type="button"
-                    onClick={handleResetTemplate}
-                    disabled={isSavingTemplate}
-                    className="px-4 py-2 text-rose-600 hover:bg-rose-50 border border-rose-200 font-semibold rounded-xl text-xs flex items-center gap-1.5 transition-all cursor-pointer disabled:opacity-50"
-                  >
-                    <RotateCcw className="w-3.5 h-3.5" />
-                    Reset to Default
-                  </button>
+                  {!isCreatingNewTemplate ? (
+                    <button
+                      type="button"
+                      onClick={handleResetTemplate}
+                      disabled={isSavingTemplate}
+                      className="px-4 py-2 text-rose-600 hover:bg-rose-50 border border-rose-200 font-semibold rounded-xl text-xs flex items-center gap-1.5 transition-all cursor-pointer disabled:opacity-50"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      {!ALL_BUILTIN_TEMPLATES.some((t) => t.id === (editingTemplateTargetId || selectedTemplateId))
+                        ? 'Delete Custom Template'
+                        : 'Reset to Default'}
+                    </button>
+                  ) : (
+                    <span className="text-xs text-slate-500">Creates a reusable template available in Resource Center &amp; Journey</span>
+                  )}
                   <div className="flex items-center gap-3">
                     <button
                       type="button"

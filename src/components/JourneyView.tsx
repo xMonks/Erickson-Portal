@@ -37,6 +37,13 @@ import { PortalView } from './Sidebar';
 import { logActivity } from '../utils/activityLogger';
 import MentoringSetupModal, { MentoringCohortSetup } from './MentoringSetupModal';
 import JourneyMapCanvas, { MapMilestoneNode } from './JourneyMapCanvas';
+import { ALL_BUILTIN_TEMPLATES, buildResourceTemplateHtml } from './ResourcesView';
+import {
+  EmailTemplateVariables,
+  isFullHtmlTemplate,
+  renderTemplateSubject,
+  ResourceEmailTemplate,
+} from '../shared/emailTemplates';
 import {
   addDaysYmd,
   buildDefaultChecklist,
@@ -397,6 +404,12 @@ export default function JourneyView({ currentUser = 'admin', onNavigate, allowed
   >(null);
   const [dispatchSender, setDispatchSender] = useState<'gaurav' | 'saurav'>('gaurav');
   const [dispatchCalendarNum, setDispatchCalendarNum] = useState<number>(1);
+  const [customTemplatesMap, setCustomTemplatesMap] = useState<
+    Record<string, Partial<ResourceEmailTemplate>>
+  >({});
+  const [selectedEmailTemplateId, setSelectedEmailTemplateId] = useState<string>(
+    'journey-mentoring-comm'
+  );
   const [mentoringSubject, setMentoringSubject] = useState('');
   const [mentoringCc, setMentoringCc] = useState('savneet.kaur@xmonks.com');
   const [mentoringAttachments, setMentoringAttachments] = useState<
@@ -469,6 +482,16 @@ export default function JourneyView({ currentUser = 'admin', onNavigate, allowed
       }
     });
 
+    const unsubCustomTemplates = onSnapshot(doc(db, 'settings', 'customTemplates'), (snap) => {
+      if (snap.exists()) {
+        setCustomTemplatesMap(
+          (snap.data() as Record<string, Partial<ResourceEmailTemplate>>) || {}
+        );
+      } else {
+        setCustomTemplatesMap({});
+      }
+    });
+
     const unsubReminders = onSnapshot(doc(db, 'settings', 'journeyReminders'), (snap) => {
       if (snap.exists()) {
         const d = snap.data();
@@ -504,6 +527,7 @@ export default function JourneyView({ currentUser = 'admin', onNavigate, allowed
       unsubRoi();
       unsubJourneys();
       unsubCalendar();
+      unsubCustomTemplates();
       unsubReminders();
     };
   }, []);
@@ -1323,14 +1347,86 @@ export default function JourneyView({ currentUser = 'admin', onNavigate, allowed
     }
   };
 
+  const resourceTemplates = useMemo<ResourceEmailTemplate[]>(() => {
+    const builtIn = ALL_BUILTIN_TEMPLATES.map((t) =>
+      customTemplatesMap[t.id] ? { ...t, ...customTemplatesMap[t.id] } : t
+    );
+    const builtInIds = new Set(ALL_BUILTIN_TEMPLATES.map((t) => t.id));
+    const userCreated = (Object.values(customTemplatesMap) as Array<Partial<ResourceEmailTemplate>>)
+      .filter(
+        (ct): ct is ResourceEmailTemplate =>
+          Boolean(ct?.id && !builtInIds.has(ct.id) && ct.name && ct.content)
+      )
+      .map((ct) => ({ ...ct, isCustom: true }));
+    return [...builtIn, ...userCreated];
+  }, [customTemplatesMap]);
+
+  const selectedDispatchTemplate = useMemo(
+    () => resourceTemplates.find((t) => t.id === selectedEmailTemplateId) || null,
+    [resourceTemplates, selectedEmailTemplateId]
+  );
+
+  const buildBatchEmailVars = (firstName = 'Participant', fullName = 'Participant'): EmailTemplateVariables => ({
+    firstName,
+    fullName,
+    batchName: selectedBatchMeta?.name || 'TASC Cohort',
+    batchStartDate: selectedJourney?.startDate
+      ? formatYmdReadable(selectedJourney.startDate)
+      : 'Upcoming',
+    batchEndDate: selectedJourney?.endDate
+      ? formatYmdReadable(selectedJourney.endDate)
+      : 'TBD',
+    mentoringStartDate: selectedTimer?.mentoringStartDate
+      ? formatShortDate(selectedTimer.mentoringStartDate)
+      : '30 days post training',
+    zoomLink: calendarLinks?.zoomLink || undefined,
+    zoomMeetingId: calendarLinks?.zoomMeetingId || undefined,
+    zoomPasscode: calendarLinks?.zoomPasscode || undefined,
+    googleFormUrl: MENTORING_GOOGLE_FORM_URL,
+  });
+
   const openDispatchModal = (mode: 'welcome_email' | 'calendar_invites' | 'mentoring_email') => {
     setDispatchReport([]);
     setDispatchProgress({ current: 0, total: 0 });
-    if (mode === 'mentoring_email' && selectedBatchMeta) {
-      setMentoringSubject(`Mentoring Journey Communication — ${selectedBatchMeta.name}`);
+    const vars = buildBatchEmailVars();
+    if (mode === 'mentoring_email') {
+      const defaultId = 'journey-mentoring-comm';
+      const tpl = resourceTemplates.find((t) => t.id === defaultId) || resourceTemplates[0];
+      setSelectedEmailTemplateId(tpl?.id || defaultId);
+      setMentoringSubject(
+        tpl
+          ? renderTemplateSubject(tpl.subject, vars)
+          : `Mentoring Journey Communication — ${selectedBatchMeta?.name || ''}`
+      );
+      setMentoringCc('savneet.kaur@xmonks.com');
+      setMentoringAttachments([]);
+    } else if (mode === 'welcome_email') {
+      const defaultId = 'journey-batch-welcome';
+      const tpl = resourceTemplates.find((t) => t.id === defaultId) || resourceTemplates[0];
+      setSelectedEmailTemplateId(tpl?.id || '__legacy_welcome__');
+      setMentoringSubject(
+        tpl
+          ? renderTemplateSubject(tpl.subject, vars)
+          : `Welcome to ${selectedBatchMeta?.name || 'TASC'}: The Art and Science of Coaching`
+      );
+      setMentoringCc('');
       setMentoringAttachments([]);
     }
     setDispatchMode(mode);
+  };
+
+  const handleSelectDispatchTemplate = (nextId: string) => {
+    setSelectedEmailTemplateId(nextId);
+    if (nextId === '__legacy_welcome__') {
+      setMentoringSubject(
+        `Welcome: The Art and Science of Coaching (The Essentials Course) — ${selectedBatchMeta?.name || ''}`
+      );
+      return;
+    }
+    const tpl = resourceTemplates.find((t) => t.id === nextId);
+    if (tpl) {
+      setMentoringSubject(renderTemplateSubject(tpl.subject, buildBatchEmailVars()));
+    }
   };
 
   const handleMentoringFilesSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -1399,7 +1495,7 @@ export default function JourneyView({ currentUser = 'admin', onNavigate, allowed
       const fullName = `${p.firstName || ''} ${p.lastName || ''}`.trim() || p.email;
       setDispatchProgress({ current: i + 1, total: recipients.length });
       try {
-        if (dispatchMode === 'welcome_email') {
+        if (dispatchMode === 'welcome_email' && selectedEmailTemplateId === '__legacy_welcome__') {
           const res = await fetch('/api/send-email', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -1407,7 +1503,7 @@ export default function JourneyView({ currentUser = 'admin', onNavigate, allowed
               clientName: fullName,
               clientEmail: p.email,
               isTest: false,
-              ccEmail: '',
+              ccEmail: mentoringCc.trim() || '',
               senderId: dispatchSender,
               courseDatesPart1: calendarLinks?.courseDatesPart1,
               courseDatesPart2: calendarLinks?.courseDatesPart2,
@@ -1426,10 +1522,20 @@ export default function JourneyView({ currentUser = 'admin', onNavigate, allowed
           } else {
             results.push({ name: fullName, email: p.email, status: 'Failed', error: data.error || 'Failed to send' });
           }
-        } else if (dispatchMode === 'mentoring_email') {
-          const mentoringHtml = buildMentoringEmailHtml(
-            selectedBatchMeta.name,
-            selectedTimer?.mentoringStartDate ? formatShortDate(selectedTimer.mentoringStartDate) : undefined
+        } else if (dispatchMode === 'welcome_email' || dispatchMode === 'mentoring_email') {
+          const firstName = p.firstName || fullName;
+          const vars = buildBatchEmailVars(firstName, fullName);
+          const html = selectedDispatchTemplate
+            ? buildResourceTemplateHtml(firstName, selectedDispatchTemplate, vars)
+            : buildMentoringEmailHtml(
+                selectedBatchMeta.name,
+                selectedTimer?.mentoringStartDate ? formatShortDate(selectedTimer.mentoringStartDate) : undefined
+              );
+          const subject = renderTemplateSubject(
+            mentoringSubject.trim() ||
+              selectedDispatchTemplate?.subject ||
+              `${dispatchMode === 'welcome_email' ? 'Welcome' : 'Mentoring Journey Communication'} — ${selectedBatchMeta.name}`,
+            vars
           );
           const res = await fetch('/api/send-generic-email', {
             method: 'POST',
@@ -1437,8 +1543,8 @@ export default function JourneyView({ currentUser = 'admin', onNavigate, allowed
             body: JSON.stringify({
               to: p.email,
               cc: mentoringCc.trim() || undefined,
-              subject: mentoringSubject.trim() || `Mentoring Journey Communication — ${selectedBatchMeta.name}`,
-              html: mentoringHtml,
+              subject,
+              html,
               senderId: dispatchSender,
               attachments: mentoringAttachments,
             }),
@@ -3027,20 +3133,60 @@ export default function JourneyView({ currentUser = 'admin', onNavigate, allowed
                 </p>
               </div>
 
-              {dispatchMode === 'welcome_email' ? (
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Email Sender Profile</label>
-                  <select
-                    value={dispatchSender}
-                    onChange={(e) => setDispatchSender(e.target.value as 'gaurav' | 'saurav')}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm"
-                  >
-                    <option value="gaurav">Gaurav Arora (marketing@xmonks.com)</option>
-                    <option value="saurav">Saurav Tiwari (saurav@erickson.co.in)</option>
-                  </select>
-                </div>
-              ) : dispatchMode === 'mentoring_email' ? (
+              {dispatchMode === 'welcome_email' || dispatchMode === 'mentoring_email' ? (
                 <div className="space-y-3">
+                  {/* Template Selector Dropdown from Resource Center */}
+                  <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="block text-xs font-bold text-slate-800">
+                        Email Template (from Resource Center)
+                      </label>
+                      {onNavigate && (!allowedViews || allowedViews.includes('resources')) && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDispatchMode(null);
+                            onNavigate('resources');
+                          }}
+                          className="text-[11px] font-bold text-blue-600 hover:text-blue-800 inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          Edit / Create in Resources <ExternalLink className="w-3 h-3" />
+                        </button>
+                      )}
+                    </div>
+                    <select
+                      value={selectedEmailTemplateId}
+                      onChange={(e) => handleSelectDispatchTemplate(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-sm font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                    >
+                      <optgroup label="Journey Executive Templates (Advanced HTML)">
+                        {resourceTemplates
+                          .filter((t) => t.category === 'journey')
+                          .map((t) => (
+                            <option key={t.id} value={t.id}>
+                              {t.name}{t.isCustom ? ' (Custom)' : ''}
+                            </option>
+                          ))}
+                      </optgroup>
+                      <optgroup label="Resource Center Templates">
+                        {resourceTemplates
+                          .filter((t) => t.category !== 'journey')
+                          .map((t) => (
+                            <option key={t.id} value={t.id}>
+                              {t.name}{t.isCustom ? ' (Custom)' : ''}
+                            </option>
+                          ))}
+                      </optgroup>
+                      {dispatchMode === 'welcome_email' && (
+                        <optgroup label="Built-in Fallback">
+                          <option value="__legacy_welcome__">
+                            Built-in Calendar Links Welcome Email (Server Default)
+                          </option>
+                        </optgroup>
+                      )}
+                    </select>
+                  </div>
+
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
                       <label className="block text-xs font-semibold text-slate-700 mb-1">Email Sender Profile</label>
@@ -3059,77 +3205,105 @@ export default function JourneyView({ currentUser = 'admin', onNavigate, allowed
                         type="email"
                         value={mentoringCc}
                         onChange={(e) => setMentoringCc(e.target.value)}
-                        placeholder="savneet.kaur@xmonks.com"
+                        placeholder={dispatchMode === 'mentoring_email' ? 'savneet.kaur@xmonks.com' : 'Optional CC email'}
                         className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm"
                       />
                     </div>
                   </div>
 
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">Email Subject</label>
-                    <input
-                      type="text"
-                      value={mentoringSubject}
-                      onChange={(e) => setMentoringSubject(e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm font-medium"
-                    />
-                  </div>
-
-                  <div className="p-3 rounded-2xl bg-indigo-50/60 border border-indigo-200 space-y-2">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-bold text-indigo-950">
-                        Attachments (Schedule &amp; Oral Assessment Requirements Doc)
-                      </span>
-                      <label className="px-2.5 py-1 rounded-lg bg-white border border-indigo-200 hover:bg-indigo-100 text-[11px] font-bold text-indigo-700 cursor-pointer">
-                        + Attach Files
+                  {selectedEmailTemplateId !== '__legacy_welcome__' && (
+                    <>
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 mb-1">Email Subject</label>
                         <input
-                          type="file"
-                          multiple
-                          onChange={handleMentoringFilesSelect}
-                          className="hidden"
+                          type="text"
+                          value={mentoringSubject}
+                          onChange={(e) => setMentoringSubject(e.target.value)}
+                          className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm font-medium"
                         />
-                      </label>
-                    </div>
-                    {mentoringAttachments.length > 0 ? (
-                      <div className="flex flex-wrap gap-1.5">
-                        {mentoringAttachments.map((att, idx) => (
-                          <span
-                            key={`${att.filename}-${idx}`}
-                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-indigo-200 text-[11px] font-medium text-slate-700"
-                          >
-                            {att.filename}
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setMentoringAttachments((prev) => prev.filter((_, i) => i !== idx))
-                              }
-                              className="text-slate-400 hover:text-rose-600 cursor-pointer"
-                            >
-                              <X className="w-3 h-3" />
-                            </button>
-                          </span>
-                        ))}
                       </div>
-                    ) : (
-                      <p className="text-[11px] text-indigo-700/80">
-                        Optional: attach your Mentoring Schedule PDF and Mentoring Journey &amp; Oral Assessment Requirements document.
-                      </p>
-                    )}
-                  </div>
 
-                  <details className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
-                    <summary className="px-3.5 py-2.5 text-xs font-bold text-slate-700 bg-slate-50 cursor-pointer select-none">
-                      Preview Mentoring Communication Template (Savneet Kaur · Meeting ID: 319 114 1277)
-                    </summary>
-                    <div className="p-4 text-xs text-slate-600 space-y-2 max-h-60 overflow-y-auto leading-relaxed">
-                      <p><strong>Dear Coaches,</strong></p>
-                      <p>I hope you are doing well. We are pleased to begin your mentoring journey. Please find attached the schedule of your upcoming mentoring sessions. Kindly review the schedule and ensure your availability for all sessions.</p>
-                      <p><strong>Important – Action Required Before the Mentoring Journey:</strong> Read the Mentoring Journey &amp; Oral Assessment Requirements document carefully and complete the mandatory Google Form at least 3 days before your mentoring start date ({MENTORING_GOOGLE_FORM_URL}).</p>
-                      <p><strong>Reminders:</strong> 10 hours of mentoring sessions · Attendance mandatory · Submit 25–40 min unedited audio recording + verbatim transcript at least 7 days before oral assessment · Erickson certificate issued upon completion · Keep Coaching Log, ICF Core Competencies &amp; ICF Code of Ethics handy.</p>
-                      <p><strong>Mentoring Session Joining Details:</strong> Meeting ID: <strong>319 114 1277</strong> | Passcode: <strong>9HW1GW</strong></p>
-                      <p>Kind regards, <strong>Savneet Kaur</strong> · 8879776996 · savneet.kaur@xmonks.com</p>
-                    </div>
-                  </details>
+                      <div className="p-3 rounded-2xl bg-indigo-50/60 border border-indigo-200 space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-bold text-indigo-950">
+                            Attachments {dispatchMode === 'mentoring_email' ? '(Schedule & Oral Assessment Requirements Doc)' : '(Optional Files)'}
+                          </span>
+                          <label className="px-2.5 py-1 rounded-lg bg-white border border-indigo-200 hover:bg-indigo-100 text-[11px] font-bold text-indigo-700 cursor-pointer">
+                            + Attach Files
+                            <input
+                              type="file"
+                              multiple
+                              onChange={handleMentoringFilesSelect}
+                              className="hidden"
+                            />
+                          </label>
+                        </div>
+                        {mentoringAttachments.length > 0 ? (
+                          <div className="flex flex-wrap gap-1.5">
+                            {mentoringAttachments.map((att, idx) => (
+                              <span
+                                key={`${att.filename}-${idx}`}
+                                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-indigo-200 text-[11px] font-medium text-slate-700"
+                              >
+                                {att.filename}
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setMentoringAttachments((prev) => prev.filter((_, i) => i !== idx))
+                                  }
+                                  className="text-slate-400 hover:text-rose-600 cursor-pointer"
+                                >
+                                  <X className="w-3 h-3" />
+                                </button>
+                              </span>
+                            ))}
+                          </div>
+                        ) : (
+                          <p className="text-[11px] text-indigo-700/80">
+                            Optional: attach PDF schedules, welcome guides, or requirement documents.
+                          </p>
+                        )}
+                      </div>
+
+                      {selectedDispatchTemplate && (
+                        <details open className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
+                          <summary className="px-3.5 py-2.5 text-xs font-bold text-slate-700 bg-slate-50 cursor-pointer select-none flex items-center justify-between">
+                            <span>Live Template Preview: {selectedDispatchTemplate.name}</span>
+                          </summary>
+                          <div className="p-2 bg-slate-100">
+                            {isFullHtmlTemplate(selectedDispatchTemplate.content) ? (
+                              <iframe
+                                title="Journey Email Template Preview"
+                                srcDoc={buildResourceTemplateHtml(
+                                  selectedBatchParticipants[0]?.firstName || 'Participant',
+                                  selectedDispatchTemplate,
+                                  buildBatchEmailVars(
+                                    selectedBatchParticipants[0]?.firstName || 'Participant',
+                                    `${selectedBatchParticipants[0]?.firstName || 'Participant'} ${selectedBatchParticipants[0]?.lastName || ''}`.trim()
+                                  )
+                                )}
+                                className="w-full h-72 rounded-xl border border-slate-200 bg-white"
+                              />
+                            ) : (
+                              <div
+                                className="p-3 bg-white rounded-xl max-h-72 overflow-y-auto"
+                                dangerouslySetInnerHTML={{
+                                  __html: buildResourceTemplateHtml(
+                                    selectedBatchParticipants[0]?.firstName || 'Participant',
+                                    selectedDispatchTemplate,
+                                    buildBatchEmailVars(
+                                      selectedBatchParticipants[0]?.firstName || 'Participant',
+                                      `${selectedBatchParticipants[0]?.firstName || 'Participant'} ${selectedBatchParticipants[0]?.lastName || ''}`.trim()
+                                    )
+                                  ),
+                                }}
+                              />
+                            )}
+                          </div>
+                        </details>
+                      )}
+                    </>
+                  )}
                 </div>
               ) : (
                 <div>
