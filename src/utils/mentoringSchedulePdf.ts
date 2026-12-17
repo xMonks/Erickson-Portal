@@ -1,6 +1,8 @@
 import { jsPDF } from 'jspdf';
 import { autoTable } from 'jspdf-autotable';
 import type { MentoringGroup, MentoringPairRow } from '../components/MentoringSetupModal';
+import { XMONKS_LOGO_DATA_URI } from './xmonksLogoData';
+import { ERICKSON_LOGO_DATA_URI } from './ericksonLogoData';
 
 export interface MentoringSessionSlot {
   sessionNumber: number;
@@ -191,28 +193,8 @@ function drawStationeryPageChrome(doc: jsPDF) {
   doc.setTextColor(218, 188, 92);
   doc.text('The Art & Science of Coaching', 20, 18);
 
-  // Right Branding: Erickson Coaching International India
-  doc.setDrawColor(218, 188, 92);
-  doc.setLineWidth(0.7);
-  doc.line(156, 17, 159.5, 10.5);
-  doc.setDrawColor(255, 255, 255);
-  doc.line(158.5, 18, 162, 11.5);
-  doc.setDrawColor(125, 211, 252);
-  doc.line(161, 18.8, 164, 12.8);
-
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(12);
-  doc.setTextColor(255, 255, 255);
-  doc.text('ERICKSON', 166, 11.5);
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(6.5);
-  doc.setTextColor(203, 213, 225);
-  doc.text('C O A C H I N G', 166, 14.8);
-  doc.text('I N T E R N A T I O N A L', 166, 17.8);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(6.5);
-  doc.setTextColor(218, 188, 92);
-  doc.text('INDIA', 175, 21.5);
+  // Right Branding: Official Erickson Coaching International India PNG Logo (442x125, ratio 3.536)
+  doc.addImage(ERICKSON_LOGO_DATA_URI, 'PNG', 138.1, 5.75, 61.88, 17.5, undefined, 'FAST');
 
   // Bottom Footer Band (matches Erickson/xMonks stationery footer)
   doc.setFillColor(242, 242, 242);
@@ -243,34 +225,8 @@ function drawStationeryPageChrome(doc: jsPDF) {
     }
   }
 
-  // Left xMonks Brand Mark: Zen Stacked Stones + Stylized X Swoosh + Monks
-  const stoneX = 16.5;
-  doc.setDrawColor(224, 96, 67);
-  doc.setLineWidth(0.38);
-  doc.ellipse(stoneX, pageH - 6.8, 4.1, 1.3, 'S');
-  doc.ellipse(stoneX, pageH - 9.3, 3.0, 1.05, 'S');
-  doc.ellipse(stoneX, pageH - 11.4, 2.0, 0.8, 'S');
-  doc.setFillColor(224, 96, 67);
-  doc.circle(stoneX, pageH - 13.5, 1.15, 'F');
-
-  // Stylized X with coral arc swoosh + Monks wordmark
-  doc.setDrawColor(28, 45, 62);
-  doc.setLineWidth(1.25);
-  doc.line(23.5, pageH - 11.8, 28.4, pageH - 7.3);
-  doc.setDrawColor(224, 96, 67);
-  doc.setLineWidth(0.65);
-  doc.line(23.2, pageH - 7.2, 28.2, pageH - 11.5);
-  doc.line(28.2, pageH - 11.5, 32.5, pageH - 13.4);
-
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(10.5);
-  doc.setTextColor(28, 45, 62);
-  doc.text('Monks', 29.3, pageH - 7.4);
-
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(4.6);
-  doc.setTextColor(204, 72, 54);
-  doc.text('A Journey Into Exploration & Expansion', 23.6, pageH - 4.7);
+  // Left xMonks Official Brand Logo (1024x307 aspect ratio 3.3355 -> 35mm x 10.5mm)
+  doc.addImage(XMONKS_LOGO_DATA_URI, 'PNG', 11, pageH - 14.8, 35, 10.5, undefined, 'FAST');
 
   // Address & URLs centered between logo and corner graphic
   doc.setFont('helvetica', 'normal');
@@ -278,13 +234,13 @@ function drawStationeryPageChrome(doc: jsPDF) {
   doc.setTextColor(30, 41, 59);
   doc.text(
     '137- 1st Floor, DLF Star Tower, Sec 30, NH-8, Opposite 32 Milestone, Gurugram, India - 122001',
-    114,
+    118,
     pageH - 11.2,
     { align: 'center' }
   );
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.6);
-  doc.text('www.erickson.co.in  |  www.xmonks.com', 114, pageH - 6.0, { align: 'center' });
+  doc.text('www.erickson.co.in  |  www.xmonks.com', 118, pageH - 6.0, { align: 'center' });
 }
 
 function renderGroupSchedulePage(
