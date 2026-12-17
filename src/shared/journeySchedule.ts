@@ -82,7 +82,7 @@ export const DEFAULT_REMINDER_CONFIG: JourneyReminderConfig = {
 };
 
 export const POST_TEMPLATE_VERSION = 2;
-export const MENTORING_TEMPLATE_VERSION = 2;
+export const MENTORING_TEMPLATE_VERSION = 3;
 
 export const DEFAULT_BATCH_RECORDS: Array<{ id: string; name: string; startDate: string }> = [
   { id: '66', name: 'Batch 66', startDate: '2026-09-17' },
@@ -446,6 +446,22 @@ export const DEFAULT_MENTORING_ITEMS: Array<Omit<JourneyChecklistItem, 'complete
     stageGroup: 'credentials',
     isDefault: true,
   },
+  {
+    id: 'credential_acc_completion',
+    title: 'ACC Completion & Congratulation',
+    description:
+      'Celebrate ACC credential completion and send congratulations email to certified ICF ACC coaches.',
+    phase: 'mentoring',
+    dueOffsetDays: 120,
+    dayReference: 'Day 120+',
+    timingLabel: 'Post credentialing',
+    stageLabel: 'ACC Completion',
+    stageGroup: 'credentials',
+    actionType: 'resource_email',
+    defaultTemplateId: 'journey-acc-congratulations',
+    sendButtonLabel: 'Send Congratulations',
+    isDefault: true,
+  },
 ];
 
 const DEFAULT_DURING_BY_ID = new Map(DEFAULT_DURING_ITEMS.map((item) => [item.id, item]));
@@ -497,6 +513,12 @@ const MILESTONE_EMAIL_ACTION_BY_ID: Record<string, MilestoneEmailAction> = {
     templateId: 'journey-mentoring-feedback',
     label: 'Send Mentoring Feedback',
     modalTitlePrefix: 'Send Mentoring Feedback Email',
+  },
+  credential_acc_completion: {
+    mode: 'resource_email',
+    templateId: 'journey-acc-congratulations',
+    label: 'Send Congratulations',
+    modalTitlePrefix: 'Send ACC Congratulations Email',
   },
 };
 

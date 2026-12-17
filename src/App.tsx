@@ -16,6 +16,7 @@ import AIView from "./components/AIView";
 import TargetsView from "./components/TargetsView";
 import SummaryIntelligenceView from "./components/SummaryIntelligenceView";
 import JourneyView from "./components/JourneyView";
+import MentoringView from "./components/MentoringView";
 import QuickActionPanel from "./components/QuickActionPanel";
 import Sidebar, { PortalView, PORTAL_NAV_ITEMS } from "./components/Sidebar";
 import NotificationBellMenu from "./components/NotificationBellMenu";
@@ -97,7 +98,7 @@ export default function App() {
   };
 
   const allowedViews: PortalView[] | undefined =
-    currentUser === 'sheena' ? ['participants', 'journey'] : undefined;
+    currentUser === 'sheena' ? ['participants', 'journey', 'mentoring'] : undefined;
 
   useEffect(() => {
     if (!isLoggedIn || !allowedViews) return;
@@ -807,6 +808,16 @@ export default function App() {
                 allowedViews={allowedViews}
                 onNavigate={(view) => {
                   if (allowedViews && !allowedViews.includes(view)) return;
+                  setCurrentView(view);
+                }}
+              />
+            ) : currentView === 'mentoring' ? (
+              <MentoringView
+                currentUser={currentUser}
+                allowedViews={allowedViews}
+                onNavigate={(view) => {
+                  if (allowedViews && !allowedViews.includes(view)) return;
+                  if (view === 'developer' && !isAdmin) return;
                   setCurrentView(view);
                 }}
               />

@@ -437,6 +437,71 @@ export const JOURNEY_ADVANCED_TEMPLATES: ResourceEmailTemplate[] = [
 </body>
 </html>`,
   },
+  {
+    id: 'journey-acc-congratulations',
+    name: 'ACC Completion & Congratulations',
+    category: 'journey',
+    subject: 'Congratulations on Your ICF ACC Credential! — {{BATCH_NAME}}',
+    headerImage: '',
+    content: `<!doctype html>
+<html lang="en" xmlns="http://www.w3.org/1999/xhtml">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ACC Completion & Congratulations</title>
+</head>
+<body style="margin:0;padding:0;background-color:#0b2535;font-family:'Segoe UI',Arial,sans-serif;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color:#0b2535;padding:28px 12px;">
+    <tr>
+      <td align="center">
+        <table role="presentation" width="640" cellpadding="0" cellspacing="0" style="max-width:640px;width:100%;background-color:#ffffff;border-radius:18px;overflow:hidden;box-shadow:0 20px 50px rgba(0,0,0,0.35);">
+          <tr>
+            <td style="background:linear-gradient(135deg,#0f172a 0%,#1e3a8a 60%,#b45309 100%);padding:36px;color:#ffffff;">
+              <span style="display:inline-block;background-color:rgba(251,191,36,0.2);border:1px solid #fbbf24;color:#fde68a;font-size:11px;font-weight:800;letter-spacing:0.1em;text-transform:uppercase;padding:5px 12px;border-radius:999px;">
+                {{BATCH_NAME}} &bull; ICF ACC Credential Milestone
+              </span>
+              <h1 style="margin:14px 0 8px;font-size:27px;line-height:1.25;font-weight:800;color:#ffffff;">
+                Heartfelt Congratulations, Coach {{FIRST_NAME}}!
+              </h1>
+              <p style="margin:0;font-size:14px;color:#e2e8f0;">
+                Celebrating your official completion of the ACC credentialing journey with Erickson Coaching India.
+              </p>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:28px 36px;">
+              <p style="margin:0 0 14px;font-size:15px;font-weight:700;color:#0f172a;">Dear {{FIRST_NAME}},</p>
+              <p style="margin:0 0 16px;font-size:14px;line-height:1.65;color:#334155;">
+                This is a proud milestone for all of us at <strong>Erickson Coaching International India</strong>! From Day 1 of <strong>{{BATCH_NAME}}</strong> through your coaching hours, mentoring rounds, CKA preparation, and ICF ACC submission, your dedication to solution-focused coaching mastery truly shines.
+              </p>
+              <div style="background:#fffbeb;border:1px solid #fde68a;border-left:5px solid #d97706;border-radius:12px;padding:18px 20px;margin-bottom:18px;">
+                <p style="margin:0 0 6px;font-size:12px;font-weight:800;text-transform:uppercase;letter-spacing:0.06em;color:#b45309;">
+                  What Comes Next on Your Coaching Path
+                </p>
+                <p style="margin:0;font-size:13px;line-height:1.65;color:#78350f;">
+                  &bull; Stay connected with the Erickson &amp; xMonks alumni community<br/>
+                  &bull; Join upcoming PCC Roadmap masterclasses when ready for your next credential<br/>
+                  &bull; Continue empowering leaders, teams, and organizations through transformative conversations
+                </p>
+              </div>
+              <p style="margin:0;font-size:14px;color:#334155;">
+                We celebrate this achievement with you and wish you continued impact as an ICF-credentialed coach!
+              </p>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:20px 36px 26px;background:#f8fafc;border-top:1px solid #e2e8f0;">
+              <p style="margin:0;font-size:13.5px;font-weight:800;color:#0f172a;">Gaurav Arora, Savneet Kaur &amp; Erickson Coaching India Team</p>
+              <p style="margin:4px 0 0;font-size:12px;color:#64748b;">www.erickson.co.in &bull; www.xmonks.com</p>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`,
+  },
 ];
 
 export function renderTemplateSubject(

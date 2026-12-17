@@ -60,12 +60,22 @@ export interface MentoringAttendanceState {
   updatedBy?: string;
 }
 
+export interface MentoringParticipantProgress {
+  checkInConfirmed?: boolean;
+  recordingSubmitted?: boolean;
+  transcriptSubmitted?: boolean;
+  oralStatus?: 'pending' | 'scheduled' | 'cleared' | 'reassess';
+  certificateIssued?: boolean;
+  accStatus?: 'in_progress' | 'applied' | 'certified';
+}
+
 export interface MentoringCohortSetup {
   groups: MentoringGroup[];
   excludedMemberIds?: string[];
   includedMembers?: MentoringMemberRef[];
   schedule?: MentoringScheduleSettings;
   attendance?: MentoringAttendanceState;
+  participantProgress?: Record<string, MentoringParticipantProgress>;
   updatedAt?: string;
   updatedBy?: string;
 }
@@ -1343,6 +1353,9 @@ export default function MentoringSetupModal({
                   includedMembers,
                   schedule: scheduleSettings,
                   ...(initialSetup?.attendance ? { attendance: initialSetup.attendance } : {}),
+                  ...(initialSetup?.participantProgress
+                    ? { participantProgress: initialSetup.participantProgress }
+                    : {}),
                   updatedAt: new Date().toISOString(),
                 })
               }

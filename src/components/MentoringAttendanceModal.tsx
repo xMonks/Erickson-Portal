@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
   Calendar,
@@ -38,7 +38,8 @@ interface MentoringAttendanceModalProps {
   }>;
   mentoringSetup?: MentoringCohortSetup;
   isSaving: boolean;
-  onClose: () => void;
+  embedded?: boolean;
+  onClose?: () => void;
   onOpenCohortSetup?: () => void;
   onSave: (attendance: MentoringAttendanceState) => Promise<void>;
 }
@@ -71,6 +72,7 @@ export default function MentoringAttendanceModal({
   participants,
   mentoringSetup,
   isSaving,
+  embedded = false,
   onClose,
   onOpenCohortSetup,
   onSave,
@@ -120,6 +122,12 @@ export default function MentoringAttendanceModal({
   );
   const [editingNoteKey, setEditingNoteKey] = useState<string | null>(null);
   const [noteDraft, setNoteDraft] = useState('');
+
+  useEffect(() => {
+    setRecords(JSON.parse(JSON.stringify(mentoringSetup?.attendance?.records || {})));
+    setNotesMap({ ...(mentoringSetup?.attendance?.notes || {}) });
+    setActiveGroupIdx(0);
+  }, [batchName, mentoringSetup?.attendance]);
 
   const safeGroupIdx = Math.min(activeGroupIdx, Math.max(0, effectiveGroups.length - 1));
   const activeGroup = effectiveGroups[safeGroupIdx];
@@ -331,11 +339,16 @@ export default function MentoringAttendanceModal({
     });
   };
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/50 backdrop-blur-xs">
-      <div className="bg-white rounded-3xl border border-slate-200 shadow-2xl w-full max-w-6xl max-h-[92vh] flex flex-col overflow-hidden">
-        {/* Header */}
-        <div className="px-6 py-5 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-slate-50/80">
+  const cardContent = (
+    <div
+      className={
+        embedded
+          ? 'bg-white rounded-3xl border border-slate-200 shadow-sm w-full flex flex-col overflow-hidden'
+          : 'bg-white rounded-3xl border border-slate-200 shadow-2xl w-full max-w-6xl max-h-[92vh] flex flex-col overflow-hidden'
+      }
+    >
+      {/* Header */}
+      <div className="px-6 py-5 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-slate-50/80">
           <div>
             <div className="flex items-center gap-2 flex-wrap">
               <span className="px-2.5 py-0.5 rounded-full bg-indigo-50 border border-indigo-200 text-[10px] font-bold uppercase tracking-wider text-indigo-700 inline-flex items-center gap-1">
@@ -368,13 +381,15 @@ export default function MentoringAttendanceModal({
               <strong>All P</strong> button to mark an entire session quickly.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-2 rounded-full text-slate-400 hover:text-slate-700 hover:bg-slate-200/70 self-end sm:self-center cursor-pointer"
-          >
-            <X className="w-5 h-5" />
-          </button>
+          {!embedded && onClose && (
+            <button
+              type="button"
+              onClick={onClose}
+              className="p-2 rounded-full text-slate-400 hover:text-slate-700 hover:bg-slate-200/70 self-end sm:self-center cursor-pointer"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          )}
         </div>
 
         {/* Body */}
@@ -751,14 +766,28 @@ export default function MentoringAttendanceModal({
           </button>
 
           <div className="flex items-center justify-end gap-2">
-            <button
-              type="button"
-              onClick={onClose}
-              disabled={isSaving}
-              className="px-4 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-100 text-xs font-semibold text-slate-700 cursor-pointer"
-            >
-              Cancel
-            </button>
+            {!embedded && onClose ? (
+              <button
+                type="button"
+                onClick={onClose}
+                disabled={isSaving}
+                className="px-4 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-100 text-xs font-semibold text-slate-700 cursor-pointer"
+              >
+                Cancel
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  setRecords(JSON.parse(JSON.stringify(mentoringSetup?.attendance?.records || {})));
+                  setNotesMap({ ...(mentoringSetup?.attendance?.notes || {}) });
+                }}
+                disabled={isSaving}
+                className="px-4 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-100 text-xs font-semibold text-slate-700 cursor-pointer"
+              >
+                Reset Unsaved
+              </button>
+            )}
             <button
               type="button"
               disabled={isSaving}
@@ -775,6 +804,13 @@ export default function MentoringAttendanceModal({
           </div>
         </div>
       </div>
+  );
+
+  if (embedded) return cardContent;
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/50 backdrop-blur-xs">
+      {cardContent}
     </div>
   );
 }

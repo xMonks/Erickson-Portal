@@ -15,6 +15,7 @@ import {
   X,
   Zap,
   ClipboardCheck,
+  Award,
 } from 'lucide-react';
 
 export type PortalView =
@@ -24,6 +25,7 @@ export type PortalView =
   | 'ai'
   | 'participants'
   | 'journey'
+  | 'mentoring'
   | 'email'
   | 'resources'
   | 'budget'
@@ -88,6 +90,14 @@ export const PORTAL_NAV_ITEMS: NavItemConfig[] = [
     shortLabel: 'Journey',
     description: 'Pre/post-engagement batch checklists & launch timers',
     icon: ClipboardCheck,
+    group: 'operations',
+  },
+  {
+    id: 'mentoring',
+    label: 'Mentoring',
+    shortLabel: 'Mentoring',
+    description: 'Cohort pairs, attendance tracking, schedules & mentoring reports',
+    icon: Award,
     group: 'operations',
   },
   {
@@ -185,7 +195,7 @@ export default function Sidebar({
     : currentUser.includes('@')
     ? currentUser.split('@')[0]
     : currentUser || 'Member';
-  const roleLabel = isAdmin ? 'Administrator' : allowedViews ? 'Participants & Journey' : 'Client Partner';
+  const roleLabel = isAdmin ? 'Administrator' : allowedViews ? 'Participants, Journey & Mentoring' : 'Client Partner';
   const avatarInitial = displayName.charAt(0).toUpperCase();
 
   const handleNavClick = (view: PortalView) => {
