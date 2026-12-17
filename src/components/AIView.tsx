@@ -311,7 +311,7 @@ export default function AIView() {
       <AutomationBeamPipeline />
 
       {/* Sub Navigation Mode Switcher */}
-      <div className="flex items-center justify-between border-b border-slate-200 pb-1">
+      <div data-tour="ai-tabs" className="flex items-center justify-between border-b border-slate-200 pb-1">
         <div className="flex bg-slate-100/90 p-1 rounded-2xl border border-slate-200 shadow-inner">
           <button
             type="button"

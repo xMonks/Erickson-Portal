@@ -1136,7 +1136,7 @@ export default function MentoringView({
               </p>
             </div>
 
-            <div className="flex items-center gap-2 flex-wrap">
+            <div data-tour="mentoring-subtabs" className="flex items-center gap-2 flex-wrap">
               <div className="inline-flex p-1 rounded-2xl bg-slate-100 border border-slate-200 text-xs font-bold">
                 {(
                   [
@@ -1180,7 +1180,7 @@ export default function MentoringView({
           {activeSubTab === 'manage' && (
             <div className="space-y-6">
               {/* Cohort Pairing & PDF Card */}
-              <div className="bg-white rounded-3xl border border-slate-200 shadow-sm p-6 space-y-5">
+              <div data-tour="mentoring-groups-card" className="bg-white rounded-3xl border border-slate-200 shadow-sm p-6 space-y-5">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div>
                     <h4 className="text-base font-bold text-slate-900">

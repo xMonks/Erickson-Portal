@@ -2208,7 +2208,7 @@ export default function ResourcesView({
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
         {/* Template Selector */}
-        <div className="lg:col-span-1 space-y-6">
+        <div data-tour="resources-templates" className="lg:col-span-1 space-y-6">
           <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4">
             <div className="flex items-center justify-between gap-2">
               <h3 className="font-bold text-slate-900 flex items-center gap-2">

@@ -984,7 +984,7 @@ export default function DeveloperView({ currentUser = 'admin' }: { currentUser?:
       </div>
 
       {/* Tabs Switcher */}
-      <div className="flex gap-2 p-1.5 bg-slate-100 rounded-2xl max-w-5xl border border-slate-200 overflow-x-auto">
+      <div data-tour="developer-tabs" className="flex gap-2 p-1.5 bg-slate-100 rounded-2xl max-w-5xl border border-slate-200 overflow-x-auto">
         <button
           onClick={() => { setActiveTab('settings'); setIsAddingNew(false); setEditingBatch(null); }}
           className={`py-2.5 px-3 rounded-xl text-sm font-semibold transition-all duration-150 flex items-center justify-center gap-1.5 whitespace-nowrap ${

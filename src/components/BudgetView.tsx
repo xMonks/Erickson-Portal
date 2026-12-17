@@ -894,7 +894,7 @@ export default function BudgetView() {
   return (
     <div className="space-y-8">
       {/* Upper Title and Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div data-tour="budget-header" className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="space-y-1">
           <h2 className="text-3xl font-extrabold text-slate-900 tracking-tight flex items-center gap-2">
             <Coins className="text-blue-600 w-8 h-8" />

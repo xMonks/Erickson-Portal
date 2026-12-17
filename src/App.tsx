@@ -765,22 +765,25 @@ export default function App() {
                     <Compass className="w-4 h-4 text-indigo-600 shrink-0" />
                     <span className="hidden sm:inline">Start Walkthrough</span>
                   </button>
-                  <NotificationBellMenu
-                    notifications={notifications}
-                    unreadCount={unreadCount}
-                    lastSeenMs={lastSeenMs}
-                    isAdmin={isAdmin}
-                    allowedViews={allowedViews}
-                    onMarkAllRead={markAllRead}
-                    onNavigate={(view) => {
-                      if (allowedViews && !allowedViews.includes(view)) return;
-                      if (view === 'developer' && !isAdmin) return;
-                      setCurrentView(view);
-                    }}
-                  />
+                  <div data-tour="header-notifications">
+                    <NotificationBellMenu
+                      notifications={notifications}
+                      unreadCount={unreadCount}
+                      lastSeenMs={lastSeenMs}
+                      isAdmin={isAdmin}
+                      allowedViews={allowedViews}
+                      onMarkAllRead={markAllRead}
+                      onNavigate={(view) => {
+                        if (allowedViews && !allowedViews.includes(view)) return;
+                        if (view === 'developer' && !isAdmin) return;
+                        setCurrentView(view);
+                      }}
+                    />
+                  </div>
                   {!allowedViews && (
                     <button
                       type="button"
+                      data-tour="header-quick-actions"
                       onClick={() => setIsQuickActionOpen(true)}
                       title="Open Quick Actions (Ctrl+K)"
                       className="inline-flex items-center gap-2 px-3.5 py-2 min-h-[40px] rounded-xl border border-slate-200 bg-white hover:bg-slate-50 hover:border-slate-300 text-slate-700 font-semibold text-xs transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 whitespace-nowrap shrink-0"
@@ -846,7 +849,7 @@ export default function App() {
               <AIView />
             ) : (
               <>
-                <div className="grid grid-cols-1 lg:grid-cols-2 gap-12 items-start">
+                <div data-tour="welcome-email-section" className="grid grid-cols-1 lg:grid-cols-2 gap-12 items-start">
           
           {/* Form Section */}
           <motion.div 

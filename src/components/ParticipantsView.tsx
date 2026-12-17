@@ -1465,7 +1465,7 @@ export default function ParticipantsView({ currentUser = 'admin' }: Participants
       <div className="max-w-7xl mx-auto space-y-6">
         
         {/* Header */}
-        <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 bg-white p-6 rounded-xl shadow-sm border border-gray-100">
+        <div data-tour="participants-toolbar" className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 bg-white p-6 rounded-xl shadow-sm border border-gray-100">
           <div>
             <h1 className="text-2xl font-bold text-gray-900 tracking-tight">Participant Directory</h1>
             <p className="text-gray-500 mt-1">Showing {filteredAndSortedParticipants.length} of {participants.length} participants</p>
@@ -1900,7 +1900,7 @@ export default function ParticipantsView({ currentUser = 'admin' }: Participants
         </div>
 
         {/* Data Table */}
-        <div className="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
+        <div data-tour="participants-table" className="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>

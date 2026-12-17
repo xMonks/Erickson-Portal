@@ -367,7 +367,7 @@ export default function TeamTargetsDashboard({
         animate={{ opacity: 1, y: 0 }}
         className="bg-white rounded-3xl border border-slate-200/80 shadow-sm p-6 sm:p-8 space-y-6"
       >
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-slate-100 pb-5">
+        <div data-tour="targets-header" className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-slate-100 pb-5">
           <div className="flex items-start gap-3">
             <div className="w-10 h-10 rounded-2xl bg-slate-900 text-white flex items-center justify-center shrink-0">
               <Target className="w-5 h-5 text-blue-400" />

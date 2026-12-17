@@ -557,7 +557,7 @@ export default function DashboardView({
   return (
     <div className="space-y-8 pb-12">
       {/* Bento Header: Glassmorphism Floating Header with Advanced Filtering */}
-      <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-6 bg-white/80 backdrop-blur-md p-6 rounded-3xl border border-slate-100 shadow-sm sticky top-2 z-40">
+      <div data-tour="dashboard-filters" className="flex flex-col xl:flex-row xl:items-center justify-between gap-6 bg-white/80 backdrop-blur-md p-6 rounded-3xl border border-slate-100 shadow-sm sticky top-2 z-40">
         <div>
           <div className="flex items-center gap-2">
             <span className="w-2.5 h-2.5 bg-blue-600 rounded-full animate-pulse" />
@@ -759,7 +759,7 @@ export default function DashboardView({
         </motion.div>
 
         {/* MAGIC UI BENTO GRID: Live Notifications & Upcoming Milestones */}
-        <div className="md:col-span-2 lg:col-span-4">
+        <div data-tour="dashboard-bento" className="md:col-span-2 lg:col-span-4">
           <NotificationBentoSection
             notifications={notifications}
             upcomingMilestones={upcomingMilestones}

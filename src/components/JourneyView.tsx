@@ -1776,7 +1776,7 @@ export default function JourneyView({ currentUser = 'admin', onNavigate, allowed
       className="space-y-6"
     >
       {/* Top Spotlight Countdown & 1-Week Pre-Launch Reminder */}
-      <div className="bg-white rounded-3xl border border-slate-200 shadow-sm p-6 sm:p-8">
+      <div data-tour="journey-countdown" className="bg-white rounded-3xl border border-slate-200 shadow-sm p-6 sm:p-8">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
           <div className="space-y-2 max-w-2xl">
             <div className="flex items-center gap-2 flex-wrap">
@@ -2216,7 +2216,7 @@ export default function JourneyView({ currentUser = 'admin', onNavigate, allowed
                       )}
                     </button>
 
-                    <div className="flex items-center gap-1 p-1 rounded-xl bg-slate-100 border border-slate-200 text-xs font-semibold">
+                    <div data-tour="journey-map" className="flex items-center gap-1 p-1 rounded-xl bg-slate-100 border border-slate-200 text-xs font-semibold">
                       <button
                         type="button"
                         onClick={() => setJourneyViewMode('map')}

@@ -1608,7 +1608,7 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
   return (
     <div className="space-y-6 pb-12">
       {/* Unified Executive Filter Bar */}
-      <div className="bg-white/95 backdrop-blur-md px-5 py-4 rounded-2xl border border-slate-200/80 shadow-sm sticky top-2 z-40 flex flex-col gap-3.5">
+      <div data-tour="si-header" className="bg-white/95 backdrop-blur-md px-5 py-4 rounded-2xl border border-slate-200/80 shadow-sm sticky top-2 z-40 flex flex-col gap-3.5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div className="min-w-0">
             <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">

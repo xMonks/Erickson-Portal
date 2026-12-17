@@ -298,7 +298,7 @@ export default function Sidebar({
       )}
 
       {/* Scrollable Navigation Groups */}
-      <nav aria-label="Portal Navigation" className="flex-1 overflow-y-auto custom-scrollbar px-3 py-4 space-y-5">
+      <nav data-tour="sidebar-nav" aria-label="Portal Navigation" className="flex-1 overflow-y-auto custom-scrollbar px-3 py-4 space-y-5">
         {groups.map((groupKey) => {
           const groupItems = visibleItems.filter((item) => item.group === groupKey);
           if (groupItems.length === 0) return null;
