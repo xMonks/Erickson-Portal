@@ -72,6 +72,8 @@ function areaToView(area: ActivityArea): PortalView {
       return 'ai';
     case 'developer':
       return 'developer';
+    case 'requests':
+      return 'requests';
     default:
       return 'dashboard';
   }

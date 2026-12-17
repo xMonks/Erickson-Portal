@@ -2557,6 +2557,7 @@ export default function DeveloperView({ currentUser = 'admin' }: { currentUser?:
                 auth: "bg-slate-100 text-slate-700 border-slate-200",
                 ai: "bg-fuchsia-50 text-fuchsia-700 border-fuchsia-200",
                 journey: "bg-cyan-50 text-cyan-700 border-cyan-200",
+                requests: "bg-rose-50 text-rose-700 border-rose-200",
               };
 
               const handleExportActivityCsv = () => {
@@ -2700,6 +2701,7 @@ export default function DeveloperView({ currentUser = 'admin' }: { currentUser?:
                           <option value="resources">Resources</option>
                           <option value="email">Email &amp; Calendar</option>
                           <option value="journey">Batch Journey</option>
+                          <option value="requests">User Requests</option>
                           <option value="ai">AI Ingestion</option>
                           <option value="developer">Developer Config</option>
                           <option value="auth">Sign In / Sign Out</option>

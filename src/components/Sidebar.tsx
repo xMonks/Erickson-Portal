@@ -17,6 +17,8 @@ import {
   ClipboardCheck,
   Award,
   Compass,
+  Inbox,
+  MessageSquarePlus,
 } from 'lucide-react';
 
 export type PortalView =
@@ -30,6 +32,7 @@ export type PortalView =
   | 'email'
   | 'resources'
   | 'budget'
+  | 'requests'
   | 'developer';
 
 export interface NavItemConfig {
@@ -126,6 +129,15 @@ export const PORTAL_NAV_ITEMS: NavItemConfig[] = [
     group: 'operations',
   },
   {
+    id: 'requests',
+    label: 'User Requests',
+    shortLabel: 'Requests',
+    description: 'Manage user suggestions, feedback & issue requests',
+    icon: Inbox,
+    group: 'system',
+    adminOnly: true,
+  },
+  {
     id: 'developer',
     label: 'Developer Config',
     shortLabel: 'Dev',
@@ -143,12 +155,14 @@ interface SidebarProps {
   allowedViews?: PortalView[];
   currentUser: string;
   participantsCount: number;
+  openRequestsCount?: number;
   isCollapsed: boolean;
   onToggleCollapse: () => void;
   isMobileOpen: boolean;
   onCloseMobile: () => void;
   onOpenQuickActions: () => void;
   onOpenWalkthrough: () => void;
+  onOpenRaiseRequest?: () => void;
   onLogout: () => void;
 }
 
@@ -165,12 +179,14 @@ export default function Sidebar({
   allowedViews,
   currentUser,
   participantsCount,
+  openRequestsCount = 0,
   isCollapsed,
   onToggleCollapse,
   isMobileOpen,
   onCloseMobile,
   onOpenQuickActions,
   onOpenWalkthrough,
+  onOpenRaiseRequest,
   onLogout,
 }: SidebarProps) {
   useEffect(() => {
@@ -359,6 +375,11 @@ export default function Sidebar({
                         {participantsCount}
                       </span>
                     )}
+                    {!compact && item.id === 'requests' && openRequestsCount > 0 && (
+                      <span className="px-1.5 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-bold font-mono tabular-nums ml-2 shrink-0">
+                        {openRequestsCount}
+                      </span>
+                    )}
                   </button>
                 );
               })}
@@ -369,6 +390,23 @@ export default function Sidebar({
 
       {/* Account Footer */}
       <div className="border-t border-slate-200/80 p-3 space-y-2 shrink-0 bg-slate-50/50">
+        {!isAdmin && onOpenRaiseRequest && (
+          <button
+            type="button"
+            onClick={() => {
+              onOpenRaiseRequest();
+              onCloseMobile();
+            }}
+            title={compact ? 'Raise a Request / Feedback' : undefined}
+            className={`w-full min-h-[40px] flex items-center rounded-xl text-xs font-semibold text-rose-700 bg-rose-50/80 hover:bg-rose-100 border border-rose-200/80 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 ${
+              compact ? 'justify-center px-2 py-2' : 'gap-2.5 px-3 py-2'
+            }`}
+          >
+            <MessageSquarePlus className="w-4 h-4 shrink-0 text-rose-600" />
+            {!compact && <span className="whitespace-nowrap">Raise a Request</span>}
+          </button>
+        )}
+
         <button
           type="button"
           onClick={() => {

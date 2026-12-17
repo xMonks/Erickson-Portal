@@ -10,7 +10,8 @@ export type ActivityArea =
   | 'developer'
   | 'auth'
   | 'ai'
-  | 'journey';
+  | 'journey'
+  | 'requests';
 
 export interface ActivityLogEntry {
   id: string;

@@ -5,7 +5,7 @@ import * as XLSX from "xlsx";
 import { saveAs } from "file-saver";
 import { collection, doc, onSnapshot, query, writeBatch } from "firebase/firestore";
 import { db } from "./firebase";
-import { Users, FileText, Send, Mail, User, CheckCircle2, AlertCircle, Eye, Calendar, Clock, Video, ChevronRight, Loader2, Lock, Upload, Download, Trash2, Zap, Menu, Compass } from "lucide-react";
+import { Users, FileText, Send, Mail, User, CheckCircle2, AlertCircle, Eye, Calendar, Clock, Video, ChevronRight, Loader2, Lock, Upload, Download, Trash2, Zap, Menu, Compass, MessageSquarePlus } from "lucide-react";
 import { DEFAULT_PROGRAM_CATEGORY, normalizeProgramCategory } from "./utils/programCategory";
 import ParticipantsView from "./components/ParticipantsView";
 import DeveloperView from "./components/DeveloperView";
@@ -19,6 +19,9 @@ import JourneyView from "./components/JourneyView";
 import MentoringView from "./components/MentoringView";
 import QuickActionPanel from "./components/QuickActionPanel";
 import PlatformWalkthrough from "./components/PlatformWalkthrough";
+import RaiseRequestModal from "./components/RaiseRequestModal";
+import RequestsView from "./components/RequestsView";
+import { PlatformRequestItem, USER_REQUESTS_DOC } from "./utils/userRequests";
 import Sidebar, { PortalView, PORTAL_NAV_ITEMS } from "./components/Sidebar";
 import NotificationBellMenu from "./components/NotificationBellMenu";
 import { getCourseTimingParagraph } from "./utils/timingUtils";
@@ -90,6 +93,8 @@ export default function App() {
   });
   const [isQuickActionOpen, setIsQuickActionOpen] = useState(false);
   const [isWalkthroughOpen, setIsWalkthroughOpen] = useState(false);
+  const [isRaiseRequestOpen, setIsRaiseRequestOpen] = useState(false);
+  const [openRequestsCount, setOpenRequestsCount] = useState(0);
 
   const handleToggleSidebar = () => {
     setIsSidebarCollapsed((prev) => {
@@ -314,6 +319,31 @@ export default function App() {
   };
 
   const isAdmin = currentUser === 'admin' || currentUser === 'marketing@xmonks.com';
+
+  useEffect(() => {
+    if (!isLoggedIn) return;
+    if (!isAdmin && (currentView === 'developer' || currentView === 'requests')) {
+      setCurrentView(allowedViews ? allowedViews[0] : 'dashboard');
+    }
+  }, [isLoggedIn, isAdmin, currentView]);
+
+  useEffect(() => {
+    if (!isLoggedIn || !isAdmin) {
+      setOpenRequestsCount(0);
+      return;
+    }
+    const unsub = onSnapshot(USER_REQUESTS_DOC, (snap) => {
+      if (snap.exists() && Array.isArray(snap.data()?.requests)) {
+        const list = snap.data().requests as PlatformRequestItem[];
+        setOpenRequestsCount(
+          list.filter((r) => r.status === 'pending' || r.status === 'in_progress').length
+        );
+      } else {
+        setOpenRequestsCount(0);
+      }
+    });
+    return () => unsub();
+  }, [isLoggedIn, isAdmin]);
   const activeNavItem = PORTAL_NAV_ITEMS.find((item) => item.id === currentView) || PORTAL_NAV_ITEMS[0];
   const ActiveNavIcon = activeNavItem.icon;
 
@@ -709,19 +739,21 @@ export default function App() {
             currentView={currentView}
             onSelectView={(view) => {
               if (allowedViews && !allowedViews.includes(view)) return;
-              if (view === 'developer' && !isAdmin) return;
+              if ((view === 'developer' || view === 'requests') && !isAdmin) return;
               setCurrentView(view);
             }}
             isAdmin={isAdmin}
             allowedViews={allowedViews}
             currentUser={currentUser}
             participantsCount={participants.length}
+            openRequestsCount={openRequestsCount}
             isCollapsed={isSidebarCollapsed}
             onToggleCollapse={handleToggleSidebar}
             isMobileOpen={isMobileMenuOpen}
             onCloseMobile={() => setIsMobileMenuOpen(false)}
             onOpenQuickActions={() => setIsQuickActionOpen(true)}
             onOpenWalkthrough={() => setIsWalkthroughOpen(true)}
+            onOpenRaiseRequest={!isAdmin ? () => setIsRaiseRequestOpen(true) : undefined}
             onLogout={handleLogout}
           />
 
@@ -756,6 +788,18 @@ export default function App() {
                 </div>
 
                 <div className="flex items-center gap-2.5 shrink-0">
+                  {!isAdmin && (
+                    <button
+                      type="button"
+                      data-tour="header-raise-request"
+                      onClick={() => setIsRaiseRequestOpen(true)}
+                      title="Raise a Request or share feedback with Admin"
+                      className="inline-flex items-center gap-2 px-3.5 py-2 min-h-[40px] rounded-xl border border-rose-200 bg-rose-50/70 hover:bg-rose-100 text-rose-700 font-bold text-xs transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 whitespace-nowrap shrink-0"
+                    >
+                      <MessageSquarePlus className="w-4 h-4 text-rose-600 shrink-0" />
+                      <span className="hidden sm:inline">Raise a Request</span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => setIsWalkthroughOpen(true)}
@@ -775,7 +819,7 @@ export default function App() {
                       onMarkAllRead={markAllRead}
                       onNavigate={(view) => {
                         if (allowedViews && !allowedViews.includes(view)) return;
-                        if (view === 'developer' && !isAdmin) return;
+                        if ((view === 'developer' || view === 'requests') && !isAdmin) return;
                         setCurrentView(view);
                       }}
                     />
@@ -818,6 +862,8 @@ export default function App() {
               <TargetsView currentUser={currentUser} />
             ) : currentView === 'si' ? (
               <SummaryIntelligenceView currentUser={currentUser} />
+            ) : currentView === 'requests' && isAdmin ? (
+              <RequestsView currentUser={currentUser} />
             ) : currentView === 'developer' ? (
               <DeveloperView currentUser={currentUser} />
             ) : currentView === 'participants' ? (
@@ -1384,13 +1430,23 @@ export default function App() {
             currentView={currentView}
             onNavigate={(view) => {
               if (allowedViews && !allowedViews.includes(view)) return;
-              if (view === 'developer' && !isAdmin) return;
+              if ((view === 'developer' || view === 'requests') && !isAdmin) return;
               setCurrentView(view);
             }}
             isAdmin={isAdmin}
             allowedViews={allowedViews}
             currentUser={currentUser}
           />
+
+          {/* Non-Admin Feedback & Request Modal */}
+          {!isAdmin && (
+            <RaiseRequestModal
+              isOpen={isRaiseRequestOpen}
+              onClose={() => setIsRaiseRequestOpen(false)}
+              currentUser={currentUser}
+              currentView={currentView}
+            />
+          )}
         </div>
       )}
     </div>

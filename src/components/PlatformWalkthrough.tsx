@@ -27,6 +27,7 @@ interface SpotlightStep {
   targetView?: PortalView;
   selector: string;
   adminOnly?: boolean;
+  requiresNonAdmin?: boolean;
   requiresUnrestricted?: boolean;
   summary: string;
   highlights: string[];
@@ -61,6 +62,21 @@ const SPOTLIGHT_STEPS: SpotlightStep[] = [
     ],
     example:
       'Example: Click the bell to spot a "-2d Checklist Reminder" for Batch 69 and jump straight into Journey.',
+  },
+  {
+    id: 'header-raise-request',
+    title: 'Raise a Request & Feedback Button',
+    category: 'Navigation',
+    requiresNonAdmin: true,
+    selector: '[data-tour="header-raise-request"]',
+    summary:
+      'Submit suggestions, new feature ideas, UI feedback, or bug reports straight to the Admin team and track their live resolution.',
+    highlights: [
+      'Available to every team member (non-admin accounts) from both the Header and Sidebar.',
+      'Track Admin responses and status updates (Pending -> In Progress -> Resolved) inside My Requests.',
+    ],
+    example:
+      'Example: Click "Raise a Request", pick Mentoring, request an extra filter, and see Admin updates under My Requests.',
   },
   {
     id: 'header-quick-actions',
@@ -288,6 +304,22 @@ const SPOTLIGHT_STEPS: SpotlightStep[] = [
       'Example: Log Jan 2027 Google Ads spend -> check ROI tab for Batch 69 cost per seat -> Export CSV.',
   },
   {
+    id: 'requests-desk',
+    title: 'Admin User Requests & Resolution Desk',
+    category: 'System',
+    targetView: 'requests',
+    adminOnly: true,
+    selector: '[data-tour="sidebar-nav"]',
+    summary:
+      'Admin-only tab in the Sidebar System group to review, respond to, resolve, or export all feedback & feature requests submitted by users.',
+    highlights: [
+      'Filter by status (Pending, In Progress, Resolved, Dismissed), request type, or submitter.',
+      'Add an Admin Resolution Note visible back to the requester and export CSV reports.',
+    ],
+    example:
+      'Example: Open "User Requests", respond to sheena\'s suggestion with a timeline note, and click "Resolve".',
+  },
+  {
     id: 'developer-tabs',
     title: 'Developer Config & Real-Time Activity Log',
     category: 'System',
@@ -328,6 +360,7 @@ export default function PlatformWalkthrough({
   const steps = useMemo(() => {
     return SPOTLIGHT_STEPS.filter((step) => {
       if (step.adminOnly && !isAdmin) return false;
+      if (step.requiresNonAdmin && isAdmin) return false;
       if (step.requiresUnrestricted && allowedViews) return false;
       if (step.targetView && allowedViews && !allowedViews.includes(step.targetView)) return false;
       return true;
