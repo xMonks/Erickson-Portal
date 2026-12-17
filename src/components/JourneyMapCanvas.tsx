@@ -33,8 +33,18 @@ import type {
   JourneyPhase,
   SentReminderRecord,
 } from '../shared/journeySchedule';
-import { formatYmdReadable } from '../shared/journeySchedule';
+import { formatYmdReadable, getMilestoneEmailAction } from '../shared/journeySchedule';
 import type { PortalView } from './Sidebar';
+
+export interface DispatchLaunchTarget {
+  mode: 'welcome_email' | 'calendar_invites' | 'mentoring_email' | 'resource_email';
+  phase?: JourneyPhase;
+  itemId?: string;
+  itemTitle?: string;
+  templateId?: string;
+  buttonLabel?: string;
+  modalTitlePrefix?: string;
+}
 
 export interface MapMilestoneNode {
   key: string; // `${phase}:${item.id}`
@@ -68,7 +78,7 @@ interface JourneyMapCanvasProps {
   onSendItemReminder: (phase: JourneyPhase, itemId: string, isTest?: boolean) => Promise<void>;
   onDeleteItem: (phase: JourneyPhase, itemId: string, title: string) => Promise<void>;
   onAddCustomStep: (phase: JourneyPhase, title: string) => Promise<void>;
-  onOpenDispatch: (mode: 'welcome_email' | 'calendar_invites' | 'mentoring_email') => void;
+  onOpenDispatch: (target: DispatchLaunchTarget) => void;
   onOpenMentoringSetup: () => void;
   onNavigate?: (view: PortalView) => void;
   mentoringFormUrl: string;
@@ -949,36 +959,56 @@ export default function JourneyMapCanvas({
                 </button>
               )}
 
-              {selectedNode.item.actionType === 'welcome_email' && (
-                <button
-                  type="button"
-                  onClick={() => onOpenDispatch('welcome_email')}
-                  className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
-                >
-                  <Send className="w-3.5 h-3.5" />
-                  Send Welcome Email
-                </button>
-              )}
+              {(() => {
+                const emailAction = getMilestoneEmailAction(selectedNode.item);
+                if (!emailAction) return null;
+                return (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onOpenDispatch({
+                        mode: emailAction.mode,
+                        phase: selectedNode.phase,
+                        itemId: selectedNode.item.id,
+                        itemTitle: selectedNode.item.title,
+                        templateId: emailAction.templateId,
+                        buttonLabel: emailAction.label,
+                        modalTitlePrefix: emailAction.modalTitlePrefix,
+                      })
+                    }
+                    className={`px-3.5 py-2 rounded-xl text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer ${
+                      emailAction.mode === 'mentoring_email'
+                        ? 'bg-indigo-600 hover:bg-indigo-700'
+                        : emailAction.mode === 'resource_email'
+                        ? 'bg-teal-600 hover:bg-teal-700'
+                        : 'bg-indigo-600 hover:bg-indigo-700'
+                    }`}
+                  >
+                    {emailAction.mode === 'mentoring_email' ? (
+                      <Mail className="w-3.5 h-3.5" />
+                    ) : (
+                      <Send className="w-3.5 h-3.5" />
+                    )}
+                    {selectedNode.item.completed ? `Resend (${emailAction.label.replace(/^Send\s+/i, '')})` : emailAction.label}
+                  </button>
+                );
+              })()}
 
               {selectedNode.item.actionType === 'calendar_invites' && (
                 <button
                   type="button"
-                  onClick={() => onOpenDispatch('calendar_invites')}
+                  onClick={() =>
+                    onOpenDispatch({
+                      mode: 'calendar_invites',
+                      phase: selectedNode.phase,
+                      itemId: selectedNode.item.id,
+                      itemTitle: selectedNode.item.title,
+                    })
+                  }
                   className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   <CalendarPlus className="w-3.5 h-3.5" />
                   Send Calendar Invites
-                </button>
-              )}
-
-              {selectedNode.item.actionType === 'mentoring_email' && (
-                <button
-                  type="button"
-                  onClick={() => onOpenDispatch('mentoring_email')}
-                  className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
-                >
-                  <Mail className="w-3.5 h-3.5" />
-                  Send Mentoring Email
                 </button>
               )}
 

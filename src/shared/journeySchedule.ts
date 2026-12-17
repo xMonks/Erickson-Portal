@@ -20,7 +20,10 @@ export interface JourneyChecklistItem {
     | 'mentoring_email'
     | 'mentoring_form'
     | 'mentoring_setup'
-    | 'participants_view';
+    | 'participants_view'
+    | 'resource_email';
+  defaultTemplateId?: string;
+  sendButtonLabel?: string;
   completed: boolean;
   completedAt?: string;
   completedBy?: string;
@@ -154,6 +157,8 @@ export const DEFAULT_PRE_ITEMS: Array<Omit<JourneyChecklistItem, 'completed'>> =
     dayReference: 'Day -7',
     timingLabel: '~1 week before',
     actionType: 'welcome_email',
+    defaultTemplateId: 'journey-batch-welcome',
+    sendButtonLabel: 'Send Welcome Email',
     isDefault: true,
   },
   {
@@ -232,6 +237,9 @@ export const DEFAULT_DURING_ITEMS: Array<Omit<JourneyChecklistItem, 'completed'>
     dayReference: 'Day 25',
     timingLabel: 'End of session',
     stageLabel: 'During Training',
+    actionType: 'resource_email',
+    defaultTemplateId: 'feedback',
+    sendButtonLabel: 'Send Feedback Form',
     isDefault: true,
   },
   {
@@ -255,6 +263,9 @@ export const DEFAULT_DURING_ITEMS: Array<Omit<JourneyChecklistItem, 'completed'>
     dayReference: 'Day 25',
     timingLabel: 'End of session',
     stageLabel: 'During Training',
+    actionType: 'resource_email',
+    defaultTemplateId: 'gratitude-diaries',
+    sendButtonLabel: 'Send Metaphor Diaries',
     isDefault: true,
   },
 ];
@@ -269,6 +280,9 @@ export const DEFAULT_POST_ITEMS: Array<Omit<JourneyChecklistItem, 'completed'>> 
     dayReference: 'Day 26',
     timingLabel: '1 day after training',
     stageLabel: 'Post-Engagement',
+    actionType: 'resource_email',
+    defaultTemplateId: 'journey-thank-you-wrapup',
+    sendButtonLabel: 'Send Thank-You Email',
     isDefault: true,
   },
   {
@@ -297,6 +311,8 @@ export const DEFAULT_MENTORING_ITEMS: Array<Omit<JourneyChecklistItem, 'complete
     stageLabel: 'Mentoring & Credential Development Journey',
     stageGroup: 'setup',
     actionType: 'mentoring_email',
+    defaultTemplateId: 'journey-mentoring-comm',
+    sendButtonLabel: 'Send Mentoring Email',
     isDefault: true,
   },
   {
@@ -373,6 +389,9 @@ export const DEFAULT_MENTORING_ITEMS: Array<Omit<JourneyChecklistItem, 'complete
     phase: 'mentoring',
     timingLabel: 'After last session of mentoring',
     stageGroup: 'evaluation',
+    actionType: 'resource_email',
+    defaultTemplateId: 'journey-mentoring-feedback',
+    sendButtonLabel: 'Send Mentoring Feedback',
     isDefault: true,
   },
   {
@@ -429,8 +448,87 @@ export const DEFAULT_MENTORING_ITEMS: Array<Omit<JourneyChecklistItem, 'complete
   },
 ];
 
+const DEFAULT_DURING_BY_ID = new Map(DEFAULT_DURING_ITEMS.map((item) => [item.id, item]));
+const DEFAULT_POST_BY_ID = new Map(DEFAULT_POST_ITEMS.map((item) => [item.id, item]));
+const DEFAULT_MENTORING_BY_ID = new Map(DEFAULT_MENTORING_ITEMS.map((item) => [item.id, item]));
 const DEFAULT_POST_IDS = new Set(DEFAULT_POST_ITEMS.map((item) => item.id));
 const DEFAULT_MENTORING_IDS = new Set(DEFAULT_MENTORING_ITEMS.map((item) => item.id));
+
+export interface MilestoneEmailAction {
+  mode: 'welcome_email' | 'mentoring_email' | 'resource_email';
+  templateId: string;
+  label: string;
+  modalTitlePrefix: string;
+}
+
+const MILESTONE_EMAIL_ACTION_BY_ID: Record<string, MilestoneEmailAction> = {
+  welcome_email: {
+    mode: 'welcome_email',
+    templateId: 'journey-batch-welcome',
+    label: 'Send Welcome Email',
+    modalTitlePrefix: 'Send Welcome Emails',
+  },
+  during_feedback_survey: {
+    mode: 'resource_email',
+    templateId: 'feedback',
+    label: 'Send Feedback Form',
+    modalTitlePrefix: 'Send Feedback Form',
+  },
+  during_metaphor_diaries: {
+    mode: 'resource_email',
+    templateId: 'gratitude-diaries',
+    label: 'Send Metaphor Diaries',
+    modalTitlePrefix: 'Send Metaphor Diaries',
+  },
+  post_thank_you_note: {
+    mode: 'resource_email',
+    templateId: 'journey-thank-you-wrapup',
+    label: 'Send Thank-You Email',
+    modalTitlePrefix: 'Send Thank-You Note',
+  },
+  mentoring_welcome_email: {
+    mode: 'mentoring_email',
+    templateId: 'journey-mentoring-comm',
+    label: 'Send Mentoring Email',
+    modalTitlePrefix: 'Send Mentoring Communication',
+  },
+  mentoring_feedback_email: {
+    mode: 'resource_email',
+    templateId: 'journey-mentoring-feedback',
+    label: 'Send Mentoring Feedback',
+    modalTitlePrefix: 'Send Mentoring Feedback Email',
+  },
+};
+
+export function getMilestoneEmailAction(
+  item: Pick<JourneyChecklistItem, 'id' | 'actionType' | 'defaultTemplateId' | 'sendButtonLabel' | 'title'>
+): MilestoneEmailAction | null {
+  const mapped = MILESTONE_EMAIL_ACTION_BY_ID[item.id];
+  if (mapped) return mapped;
+  if (item.actionType === 'welcome_email') return MILESTONE_EMAIL_ACTION_BY_ID.welcome_email;
+  if (item.actionType === 'mentoring_email') return MILESTONE_EMAIL_ACTION_BY_ID.mentoring_welcome_email;
+  if (item.actionType === 'resource_email' && item.defaultTemplateId) {
+    return {
+      mode: 'resource_email',
+      templateId: item.defaultTemplateId,
+      label: item.sendButtonLabel || 'Send Email',
+      modalTitlePrefix: `Send ${item.title}`,
+    };
+  }
+  return null;
+}
+
+function syncItemActionMetadata(
+  savedItem: JourneyChecklistItem,
+  def?: Omit<JourneyChecklistItem, 'completed'>
+): JourneyChecklistItem {
+  if (!def) return savedItem;
+  const next: JourneyChecklistItem = { ...savedItem };
+  if (def.actionType && !next.actionType) next.actionType = def.actionType;
+  if (def.defaultTemplateId && !next.defaultTemplateId) next.defaultTemplateId = def.defaultTemplateId;
+  if (def.sendButtonLabel && !next.sendButtonLabel) next.sendButtonLabel = def.sendButtonLabel;
+  return next;
+}
 
 export function buildDefaultChecklist(phase: JourneyPhase): JourneyChecklistItem[] {
   const source =
@@ -465,7 +563,9 @@ export function reconcileDuringChecklist(
   savedItems?: JourneyChecklistItem[],
   legacyDone?: { allDone: boolean; completedAt?: string; completedBy?: string }
 ): JourneyChecklistItem[] {
-  if (savedItems && savedItems.length > 0) return savedItems;
+  if (savedItems && savedItems.length > 0) {
+    return savedItems.map((item) => syncItemActionMetadata(item, DEFAULT_DURING_BY_ID.get(item.id)));
+  }
   return DEFAULT_DURING_ITEMS.map((item) => ({
     ...item,
     completed: Boolean(legacyDone?.allDone),
@@ -484,7 +584,7 @@ export function reconcilePostChecklist(
   }
   const hasDeprecated = savedItems.some((item) => DEPRECATED_POST_IDS.has(item.id));
   if (savedVersion === POST_TEMPLATE_VERSION && !hasDeprecated) {
-    return savedItems;
+    return savedItems.map((item) => syncItemActionMetadata(item, DEFAULT_POST_BY_ID.get(item.id)));
   }
 
   const savedById = new Map(savedItems.map((item) => [item.id, item]));
@@ -527,7 +627,7 @@ export function reconcileMentoringChecklist(
   }
   const hasDeprecated = savedItems.some((item) => DEPRECATED_MENTORING_IDS.has(item.id));
   if (savedVersion === MENTORING_TEMPLATE_VERSION && !hasDeprecated) {
-    return savedItems;
+    return savedItems.map((item) => syncItemActionMetadata(item, DEFAULT_MENTORING_BY_ID.get(item.id)));
   }
 
   const savedById = new Map(savedItems.map((item) => [item.id, item]));

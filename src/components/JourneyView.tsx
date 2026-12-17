@@ -36,7 +36,7 @@ import { motion } from 'motion/react';
 import { PortalView } from './Sidebar';
 import { logActivity } from '../utils/activityLogger';
 import MentoringSetupModal, { MentoringCohortSetup } from './MentoringSetupModal';
-import JourneyMapCanvas, { MapMilestoneNode } from './JourneyMapCanvas';
+import JourneyMapCanvas, { DispatchLaunchTarget, MapMilestoneNode } from './JourneyMapCanvas';
 import { ALL_BUILTIN_TEMPLATES, buildResourceTemplateHtml } from './ResourcesView';
 import {
   EmailTemplateVariables,
@@ -51,6 +51,7 @@ import {
   DEFAULT_BATCH_RECORDS,
   DEFAULT_REMINDER_CONFIG,
   formatYmdReadable,
+  getMilestoneEmailAction,
   getPhaseLabel,
   getTodayIstYmd,
   isValidYmd,
@@ -398,10 +399,9 @@ export default function JourneyView({ currentUser = 'admin', onNavigate, allowed
   const [savingBatchNotes, setSavingBatchNotes] = useState(false);
   const [notesSavedToast, setNotesSavedToast] = useState(false);
 
-  // Dispatch modal for Welcome Email, Calendar Invites, or Mentoring Communication
-  const [dispatchMode, setDispatchMode] = useState<
-    'welcome_email' | 'calendar_invites' | 'mentoring_email' | null
-  >(null);
+  // Dispatch modal for Welcome Email, Calendar Invites, Mentoring Communication, or Resource Emails
+  const [dispatchTarget, setDispatchTarget] = useState<DispatchLaunchTarget | null>(null);
+  const dispatchMode = dispatchTarget?.mode || null;
   const [dispatchSender, setDispatchSender] = useState<'gaurav' | 'saurav'>('gaurav');
   const [dispatchCalendarNum, setDispatchCalendarNum] = useState<number>(1);
   const [customTemplatesMap, setCustomTemplatesMap] = useState<
@@ -1385,12 +1385,16 @@ export default function JourneyView({ currentUser = 'admin', onNavigate, allowed
     googleFormUrl: MENTORING_GOOGLE_FORM_URL,
   });
 
-  const openDispatchModal = (mode: 'welcome_email' | 'calendar_invites' | 'mentoring_email') => {
+  const openDispatchModal = (
+    input: DispatchLaunchTarget | 'welcome_email' | 'calendar_invites' | 'mentoring_email'
+  ) => {
+    const target: DispatchLaunchTarget =
+      typeof input === 'string' ? { mode: input } : input;
     setDispatchReport([]);
     setDispatchProgress({ current: 0, total: 0 });
     const vars = buildBatchEmailVars();
-    if (mode === 'mentoring_email') {
-      const defaultId = 'journey-mentoring-comm';
+    if (target.mode === 'mentoring_email') {
+      const defaultId = target.templateId || 'journey-mentoring-comm';
       const tpl = resourceTemplates.find((t) => t.id === defaultId) || resourceTemplates[0];
       setSelectedEmailTemplateId(tpl?.id || defaultId);
       setMentoringSubject(
@@ -1400,8 +1404,8 @@ export default function JourneyView({ currentUser = 'admin', onNavigate, allowed
       );
       setMentoringCc('savneet.kaur@xmonks.com');
       setMentoringAttachments([]);
-    } else if (mode === 'welcome_email') {
-      const defaultId = 'journey-batch-welcome';
+    } else if (target.mode === 'welcome_email') {
+      const defaultId = target.templateId || 'journey-batch-welcome';
       const tpl = resourceTemplates.find((t) => t.id === defaultId) || resourceTemplates[0];
       setSelectedEmailTemplateId(tpl?.id || '__legacy_welcome__');
       setMentoringSubject(
@@ -1411,8 +1415,19 @@ export default function JourneyView({ currentUser = 'admin', onNavigate, allowed
       );
       setMentoringCc('');
       setMentoringAttachments([]);
+    } else if (target.mode === 'resource_email') {
+      const defaultId = target.templateId || resourceTemplates[0]?.id || '';
+      const tpl = resourceTemplates.find((t) => t.id === defaultId) || resourceTemplates[0];
+      setSelectedEmailTemplateId(tpl?.id || defaultId);
+      setMentoringSubject(
+        tpl
+          ? renderTemplateSubject(tpl.subject, vars)
+          : `${target.itemTitle || 'Program Communication'} — ${selectedBatchMeta?.name || ''}`
+      );
+      setMentoringCc('');
+      setMentoringAttachments([]);
     }
-    setDispatchMode(mode);
+    setDispatchTarget(target);
   };
 
   const handleSelectDispatchTemplate = (nextId: string) => {
@@ -1522,11 +1537,15 @@ export default function JourneyView({ currentUser = 'admin', onNavigate, allowed
           } else {
             results.push({ name: fullName, email: p.email, status: 'Failed', error: data.error || 'Failed to send' });
           }
-        } else if (dispatchMode === 'welcome_email' || dispatchMode === 'mentoring_email') {
+        } else if (
+          dispatchMode === 'welcome_email' ||
+          dispatchMode === 'mentoring_email' ||
+          dispatchMode === 'resource_email'
+        ) {
           const firstName = p.firstName || fullName;
           const vars = buildBatchEmailVars(firstName, fullName);
           const html = selectedDispatchTemplate
-            ? buildResourceTemplateHtml(firstName, selectedDispatchTemplate, vars)
+            ? buildResourceTemplateHtml(firstName, selectedDispatchTemplate, vars, [], calendarLinks)
             : buildMentoringEmailHtml(
                 selectedBatchMeta.name,
                 selectedTimer?.mentoringStartDate ? formatShortDate(selectedTimer.mentoringStartDate) : undefined
@@ -1534,7 +1553,13 @@ export default function JourneyView({ currentUser = 'admin', onNavigate, allowed
           const subject = renderTemplateSubject(
             mentoringSubject.trim() ||
               selectedDispatchTemplate?.subject ||
-              `${dispatchMode === 'welcome_email' ? 'Welcome' : 'Mentoring Journey Communication'} — ${selectedBatchMeta.name}`,
+              `${
+                dispatchMode === 'welcome_email'
+                  ? 'Welcome'
+                  : dispatchMode === 'mentoring_email'
+                  ? 'Mentoring Journey Communication'
+                  : dispatchTarget?.itemTitle || 'Resource Communication'
+              } — ${selectedBatchMeta.name}`,
             vars
           );
           const res = await fetch('/api/send-generic-email', {
@@ -1584,59 +1609,77 @@ export default function JourneyView({ currentUser = 'admin', onNavigate, allowed
 
     if (successCount > 0) {
       await mutateBatchJourney(selectedBatchMeta, (record) => {
-        if (dispatchMode === 'mentoring_email') {
-          const summaryNote = `Mentoring Communication email sent to ${successCount}/${results.length} participants on ${new Date().toLocaleDateString()}`;
-          return {
-            ...record,
-            mentoringChecklist: record.mentoringChecklist.map((item) =>
-              item.id === 'mentoring_welcome_email'
-                ? {
-                    ...item,
-                    completed: true,
-                    completedAt: new Date().toISOString(),
-                    completedBy: currentUser,
-                    notes: item.notes ? `${item.notes} | ${summaryNote}` : summaryNote,
-                  }
-                : item
-            ),
-          };
-        }
+        const targetPhase: JourneyPhase =
+          dispatchMode === 'mentoring_email'
+            ? 'mentoring'
+            : dispatchMode === 'resource_email' && dispatchTarget?.phase
+            ? dispatchTarget.phase
+            : 'pre';
+        const targetItemId =
+          dispatchMode === 'mentoring_email'
+            ? dispatchTarget?.itemId || 'mentoring_welcome_email'
+            : dispatchMode === 'resource_email'
+            ? dispatchTarget?.itemId || ''
+            : dispatchTarget?.itemId || dispatchMode;
+        const dispatchLabel =
+          dispatchMode === 'welcome_email'
+            ? 'Welcome email'
+            : dispatchMode === 'mentoring_email'
+            ? 'Mentoring Communication email'
+            : dispatchMode === 'resource_email'
+            ? `${selectedDispatchTemplate?.name || dispatchTarget?.itemTitle || 'Email'} (${selectedDispatchTemplate?.id || 'resource'})`
+            : `Calendar #${dispatchCalendarNum} invite`;
+        const summaryNote = `${dispatchLabel} sent to ${successCount}/${results.length} participants on ${new Date().toLocaleDateString()}`;
+        const listKey =
+          targetPhase === 'pre'
+            ? 'preChecklist'
+            : targetPhase === 'during'
+            ? 'duringChecklist'
+            : targetPhase === 'post'
+            ? 'postChecklist'
+            : 'mentoringChecklist';
         return {
           ...record,
-          preChecklist: record.preChecklist.map((item) => {
-            if (item.id !== dispatchMode) return item;
-            const summaryNote = `${dispatchMode === 'welcome_email' ? 'Welcome email' : `Calendar #${dispatchCalendarNum} invite`} sent to ${successCount}/${results.length} participants on ${new Date().toLocaleDateString()}`;
-            return {
-              ...item,
-              completed: true,
-              completedAt: new Date().toISOString(),
-              completedBy: currentUser,
-              notes: item.notes ? `${item.notes} | ${summaryNote}` : summaryNote,
-            };
-          }),
+          [listKey]: record[listKey].map((item) =>
+            item.id === targetItemId
+              ? {
+                  ...item,
+                  completed: true,
+                  completedAt: new Date().toISOString(),
+                  completedBy: currentUser,
+                  notes: item.notes ? `${item.notes} | ${summaryNote}` : summaryNote,
+                }
+              : item
+          ),
         };
       });
     }
 
+    const activityActionLabel =
+      dispatchMode === 'welcome_email'
+        ? 'Sent batch welcome emails'
+        : dispatchMode === 'mentoring_email'
+        ? 'Sent mentoring communication emails'
+        : dispatchMode === 'resource_email'
+        ? `Sent ${dispatchTarget?.itemTitle || selectedDispatchTemplate?.name || 'resource'} emails`
+        : 'Sent batch calendar invites';
+    const activitySummaryLabel =
+      dispatchMode === 'welcome_email'
+        ? 'Welcome emails'
+        : dispatchMode === 'mentoring_email'
+        ? 'Mentoring communication emails'
+        : dispatchMode === 'resource_email'
+        ? `${dispatchTarget?.itemTitle || selectedDispatchTemplate?.name || 'Resource'} emails`
+        : `Calendar #${dispatchCalendarNum} invites`;
+
     void logActivity({
       actor: currentUser,
       area: 'journey',
-      action:
-        dispatchMode === 'welcome_email'
-          ? 'Sent batch welcome emails'
-          : dispatchMode === 'mentoring_email'
-          ? 'Sent mentoring communication emails'
-          : 'Sent batch calendar invites',
-      summary: `${
-        dispatchMode === 'welcome_email'
-          ? 'Welcome emails'
-          : dispatchMode === 'mentoring_email'
-          ? 'Mentoring communication emails'
-          : `Calendar #${dispatchCalendarNum} invites`
-      } for ${selectedBatchMeta.name}: ${successCount} succeeded, ${failedCount} failed`,
+      action: activityActionLabel,
+      summary: `${activitySummaryLabel} for ${selectedBatchMeta.name}: ${successCount} succeeded, ${failedCount} failed`,
       targetId: selectedBatchMeta.id,
       targetLabel: selectedBatchMeta.name,
-      details: { succeeded: successCount, failed: failedCount },
+      details: { succeeded: successCount, failed: failedCount, templateId: selectedEmailTemplateId },
     });
 
     setIsDispatching(false);
@@ -2754,97 +2797,121 @@ export default function JourneyView({ currentUser = 'admin', onNavigate, allowed
                                         )}
                                       </div>
 
-                                      {((item.actionType === 'resources' &&
-                                        onNavigate &&
-                                        (!allowedViews || allowedViews.includes('resources'))) ||
-                                        (item.actionType === 'participants_view' &&
-                                          onNavigate &&
-                                          (!allowedViews || allowedViews.includes('participants'))) ||
-                                        (item.actionType === 'welcome_email' && !item.completed) ||
-                                        (item.actionType === 'calendar_invites' && !item.completed) ||
-                                        item.actionType === 'mentoring_email' ||
-                                        item.actionType === 'mentoring_form' ||
-                                        item.actionType === 'mentoring_setup') && (
-                                        <div className="flex flex-wrap gap-1.5">
-                                          {item.actionType === 'participants_view' &&
-                                            onNavigate &&
-                                            (!allowedViews || allowedViews.includes('participants')) && (
+                                      {(() => {
+                                        const emailAction = getMilestoneEmailAction(item);
+                                        if (
+                                          !(
+                                            (item.actionType === 'resources' &&
+                                              onNavigate &&
+                                              (!allowedViews || allowedViews.includes('resources'))) ||
+                                            (item.actionType === 'participants_view' &&
+                                              onNavigate &&
+                                              (!allowedViews || allowedViews.includes('participants'))) ||
+                                            Boolean(emailAction) ||
+                                            (item.actionType === 'calendar_invites' && !item.completed) ||
+                                            item.actionType === 'mentoring_form' ||
+                                            item.actionType === 'mentoring_setup'
+                                          )
+                                        ) {
+                                          return null;
+                                        }
+                                        return (
+                                          <div className="flex flex-wrap gap-1.5">
+                                            {item.actionType === 'participants_view' &&
+                                              onNavigate &&
+                                              (!allowedViews || allowedViews.includes('participants')) && (
+                                                <button
+                                                  type="button"
+                                                  onClick={() => onNavigate('participants')}
+                                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-[11px] font-bold border border-slate-200 cursor-pointer"
+                                                >
+                                                  <Users className="w-3 h-3" />
+                                                  Open Participants
+                                                </button>
+                                              )}
+                                            {emailAction && (
                                               <button
                                                 type="button"
-                                                onClick={() => onNavigate('participants')}
-                                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-[11px] font-bold border border-slate-200 cursor-pointer"
+                                                onClick={() =>
+                                                  openDispatchModal({
+                                                    mode: emailAction.mode,
+                                                    phase,
+                                                    itemId: item.id,
+                                                    itemTitle: item.title,
+                                                    templateId: emailAction.templateId,
+                                                    buttonLabel: emailAction.label,
+                                                    modalTitlePrefix: emailAction.modalTitlePrefix,
+                                                  })
+                                                }
+                                                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer ${
+                                                  emailAction.mode === 'mentoring_email'
+                                                    ? 'bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border-indigo-200'
+                                                    : emailAction.mode === 'resource_email'
+                                                    ? 'bg-teal-50 hover:bg-teal-100 text-teal-700 border-teal-200'
+                                                    : 'bg-blue-50 hover:bg-blue-100 text-blue-700 border-blue-200'
+                                                }`}
                                               >
-                                                <Users className="w-3 h-3" />
-                                                Open Participants
+                                                <Send className="w-3 h-3" />
+                                                {item.completed
+                                                  ? `Resend ${emailAction.label.replace(/^Send\s+/i, '')}`
+                                                  : emailAction.label}
                                               </button>
                                             )}
-                                          {item.actionType === 'mentoring_email' && (
-                                            <button
-                                              type="button"
-                                              onClick={() => openDispatchModal('mentoring_email')}
-                                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[11px] font-bold border border-indigo-200 cursor-pointer"
-                                            >
-                                              <Send className="w-3 h-3" />
-                                              {item.completed ? 'Resend Mentoring Email' : 'Send Mentoring Email'}
-                                            </button>
-                                          )}
-                                          {item.actionType === 'mentoring_form' && (
-                                            <a
-                                              href={MENTORING_GOOGLE_FORM_URL}
-                                              target="_blank"
-                                              rel="noopener noreferrer"
-                                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 text-[11px] font-bold border border-amber-200"
-                                            >
-                                              <ExternalLink className="w-3 h-3" />
-                                              Open Check-in Form
-                                            </a>
-                                          )}
-                                          {item.actionType === 'mentoring_setup' && (
-                                            <button
-                                              type="button"
-                                              onClick={() => setShowMentoringSetupModal(true)}
-                                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[11px] font-bold border border-indigo-200 cursor-pointer"
-                                            >
-                                              <Users className="w-3 h-3" />
-                                              {selectedJourney.mentoringSetup?.groups?.length
-                                                ? `View / Edit Cohort Pairs (${selectedJourney.mentoringSetup.groups.map((g) => `${g.name}: ${g.size}`).join(', ')})`
-                                                : 'Setup Mentoring Cohorts'}
-                                            </button>
-                                          )}
-                                          {item.actionType === 'resources' &&
-                                            onNavigate &&
-                                            (!allowedViews || allowedViews.includes('resources')) && (
-                                              <button
-                                                type="button"
-                                                onClick={() => onNavigate('resources')}
-                                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-teal-50 hover:bg-teal-100 text-teal-700 text-[11px] font-bold border border-teal-200 cursor-pointer"
+                                            {item.actionType === 'mentoring_form' && (
+                                              <a
+                                                href={MENTORING_GOOGLE_FORM_URL}
+                                                target="_blank"
+                                                rel="noopener noreferrer"
+                                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 text-[11px] font-bold border border-amber-200"
                                               >
                                                 <ExternalLink className="w-3 h-3" />
-                                                Open Resources
+                                                Open Check-in Form
+                                              </a>
+                                            )}
+                                            {item.actionType === 'mentoring_setup' && (
+                                              <button
+                                                type="button"
+                                                onClick={() => setShowMentoringSetupModal(true)}
+                                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[11px] font-bold border border-indigo-200 cursor-pointer"
+                                              >
+                                                <Users className="w-3 h-3" />
+                                                {selectedJourney.mentoringSetup?.groups?.length
+                                                  ? `View / Edit Cohort Pairs (${selectedJourney.mentoringSetup.groups.map((g) => `${g.name}: ${g.size}`).join(', ')})`
+                                                  : 'Setup Mentoring Cohorts'}
                                               </button>
                                             )}
-                                          {item.actionType === 'welcome_email' && !item.completed && (
-                                            <button
-                                              type="button"
-                                              onClick={() => openDispatchModal('welcome_email')}
-                                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 text-[11px] font-bold border border-blue-200 cursor-pointer"
-                                            >
-                                              <Send className="w-3 h-3" />
-                                              Send Welcome Email
-                                            </button>
-                                          )}
-                                          {item.actionType === 'calendar_invites' && !item.completed && (
-                                            <button
-                                              type="button"
-                                              onClick={() => openDispatchModal('calendar_invites')}
-                                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-[11px] font-bold border border-emerald-200 cursor-pointer"
-                                            >
-                                              <CalendarPlus className="w-3 h-3" />
-                                              Send Calendar Invites
-                                            </button>
-                                          )}
-                                        </div>
-                                      )}
+                                            {item.actionType === 'resources' &&
+                                              onNavigate &&
+                                              (!allowedViews || allowedViews.includes('resources')) && (
+                                                <button
+                                                  type="button"
+                                                  onClick={() => onNavigate('resources')}
+                                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-teal-50 hover:bg-teal-100 text-teal-700 text-[11px] font-bold border border-teal-200 cursor-pointer"
+                                                >
+                                                  <ExternalLink className="w-3 h-3" />
+                                                  Open Resources
+                                                </button>
+                                              )}
+                                            {item.actionType === 'calendar_invites' && !item.completed && (
+                                              <button
+                                                type="button"
+                                                onClick={() =>
+                                                  openDispatchModal({
+                                                    mode: 'calendar_invites',
+                                                    phase,
+                                                    itemId: item.id,
+                                                    itemTitle: item.title,
+                                                  })
+                                                }
+                                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-[11px] font-bold border border-emerald-200 cursor-pointer"
+                                              >
+                                                <CalendarPlus className="w-3 h-3" />
+                                                Send Calendar Invites
+                                              </button>
+                                            )}
+                                          </div>
+                                        );
+                                      })()}
 
                                       {isEditingCardTarget && (
                                         <div className="flex flex-wrap items-center gap-1.5 pt-1">
@@ -3099,6 +3166,8 @@ export default function JourneyView({ currentUser = 'admin', onNavigate, allowed
                   <Mail className="w-5 h-5 text-blue-600" />
                 ) : dispatchMode === 'mentoring_email' ? (
                   <Mail className="w-5 h-5 text-indigo-600" />
+                ) : dispatchMode === 'resource_email' ? (
+                  <Mail className="w-5 h-5 text-teal-600" />
                 ) : (
                   <CalendarPlus className="w-5 h-5 text-emerald-600" />
                 )}
@@ -3107,13 +3176,15 @@ export default function JourneyView({ currentUser = 'admin', onNavigate, allowed
                     ? `Send Welcome Emails — ${selectedBatchMeta.name}`
                     : dispatchMode === 'mentoring_email'
                     ? `Send Mentoring Communication — ${selectedBatchMeta.name}`
+                    : dispatchMode === 'resource_email'
+                    ? `${dispatchTarget?.modalTitlePrefix || `Send ${dispatchTarget?.itemTitle || 'Email'}`} — ${selectedBatchMeta.name}`
                     : `Send Calendar Invites — ${selectedBatchMeta.name}`}
                 </h3>
               </div>
               <button
                 type="button"
                 disabled={isDispatching}
-                onClick={() => setDispatchMode(null)}
+                onClick={() => setDispatchTarget(null)}
                 className="p-1.5 rounded-full text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
               >
                 <X className="w-4 h-4" />
@@ -3128,12 +3199,16 @@ export default function JourneyView({ currentUser = 'admin', onNavigate, allowed
                 </p>
                 <p>
                   {dispatchMode === 'mentoring_email'
-                    ? 'Once dispatched, "Mentoring Communication (Welcome Email)" in Phase 3 will automatically be marked complete.'
-                    : 'Once dispatched, the corresponding 1-Week Pre-Engagement checklist item will automatically be marked complete with your user log.'}
+                    ? 'Once dispatched, "Mentoring Communication (Welcome Email)" will automatically be marked complete.'
+                    : dispatchMode === 'resource_email'
+                    ? `Once dispatched, "${dispatchTarget?.itemTitle || 'this milestone'}" will automatically be marked complete with your delivery log.`
+                    : 'Once dispatched, the corresponding Pre-Engagement checklist item will automatically be marked complete with your user log.'}
                 </p>
               </div>
 
-              {dispatchMode === 'welcome_email' || dispatchMode === 'mentoring_email' ? (
+              {dispatchMode === 'welcome_email' ||
+              dispatchMode === 'mentoring_email' ||
+              dispatchMode === 'resource_email' ? (
                 <div className="space-y-3">
                   {/* Template Selector Dropdown from Resource Center */}
                   <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">
@@ -3145,7 +3220,7 @@ export default function JourneyView({ currentUser = 'admin', onNavigate, allowed
                         <button
                           type="button"
                           onClick={() => {
-                            setDispatchMode(null);
+                            setDispatchTarget(null);
                             onNavigate('resources');
                           }}
                           className="text-[11px] font-bold text-blue-600 hover:text-blue-800 inline-flex items-center gap-1 cursor-pointer"
@@ -3280,7 +3355,9 @@ export default function JourneyView({ currentUser = 'admin', onNavigate, allowed
                                   buildBatchEmailVars(
                                     selectedBatchParticipants[0]?.firstName || 'Participant',
                                     `${selectedBatchParticipants[0]?.firstName || 'Participant'} ${selectedBatchParticipants[0]?.lastName || ''}`.trim()
-                                  )
+                                  ),
+                                  [],
+                                  calendarLinks
                                 )}
                                 className="w-full h-72 rounded-xl border border-slate-200 bg-white"
                               />
@@ -3294,7 +3371,9 @@ export default function JourneyView({ currentUser = 'admin', onNavigate, allowed
                                     buildBatchEmailVars(
                                       selectedBatchParticipants[0]?.firstName || 'Participant',
                                       `${selectedBatchParticipants[0]?.firstName || 'Participant'} ${selectedBatchParticipants[0]?.lastName || ''}`.trim()
-                                    )
+                                    ),
+                                    [],
+                                    calendarLinks
                                   ),
                                 }}
                               />
@@ -3374,7 +3453,7 @@ export default function JourneyView({ currentUser = 'admin', onNavigate, allowed
               <button
                 type="button"
                 disabled={isDispatching}
-                onClick={() => setDispatchMode(null)}
+                onClick={() => setDispatchTarget(null)}
                 className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
               >
                 Close
@@ -3388,12 +3467,16 @@ export default function JourneyView({ currentUser = 'admin', onNavigate, allowed
                     ? 'bg-blue-600 hover:bg-blue-700'
                     : dispatchMode === 'mentoring_email'
                     ? 'bg-indigo-600 hover:bg-indigo-700'
+                    : dispatchMode === 'resource_email'
+                    ? 'bg-teal-600 hover:bg-teal-700'
                     : 'bg-emerald-600 hover:bg-emerald-700'
                 }`}
               >
                 {isDispatching ? (
                   <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                ) : dispatchMode === 'welcome_email' || dispatchMode === 'mentoring_email' ? (
+                ) : dispatchMode === 'welcome_email' ||
+                  dispatchMode === 'mentoring_email' ||
+                  dispatchMode === 'resource_email' ? (
                   <Send className="w-3.5 h-3.5" />
                 ) : (
                   <CalendarPlus className="w-3.5 h-3.5" />
@@ -3402,6 +3485,8 @@ export default function JourneyView({ currentUser = 'admin', onNavigate, allowed
                   ? 'Send Welcome Emails Now'
                   : dispatchMode === 'mentoring_email'
                   ? 'Send Mentoring Communication Now'
+                  : dispatchMode === 'resource_email'
+                  ? `${dispatchTarget?.buttonLabel || 'Send Emails'} Now`
                   : 'Send Calendar Invites Now'}
               </button>
             </div>
