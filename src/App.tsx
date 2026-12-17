@@ -5,7 +5,7 @@ import * as XLSX from "xlsx";
 import { saveAs } from "file-saver";
 import { collection, doc, onSnapshot, query, writeBatch } from "firebase/firestore";
 import { db } from "./firebase";
-import { Users, FileText, Send, Mail, User, CheckCircle2, AlertCircle, Eye, Calendar, Clock, Video, ChevronRight, Loader2, Lock, Upload, Download, Trash2, Zap, Menu } from "lucide-react";
+import { Users, FileText, Send, Mail, User, CheckCircle2, AlertCircle, Eye, Calendar, Clock, Video, ChevronRight, Loader2, Lock, Upload, Download, Trash2, Zap, Menu, Compass } from "lucide-react";
 import { DEFAULT_PROGRAM_CATEGORY, normalizeProgramCategory } from "./utils/programCategory";
 import ParticipantsView from "./components/ParticipantsView";
 import DeveloperView from "./components/DeveloperView";
@@ -18,6 +18,7 @@ import SummaryIntelligenceView from "./components/SummaryIntelligenceView";
 import JourneyView from "./components/JourneyView";
 import MentoringView from "./components/MentoringView";
 import QuickActionPanel from "./components/QuickActionPanel";
+import PlatformWalkthrough from "./components/PlatformWalkthrough";
 import Sidebar, { PortalView, PORTAL_NAV_ITEMS } from "./components/Sidebar";
 import NotificationBellMenu from "./components/NotificationBellMenu";
 import { getCourseTimingParagraph } from "./utils/timingUtils";
@@ -88,6 +89,7 @@ export default function App() {
     zoomButtonLabel: "Join Zoom Meeting",
   });
   const [isQuickActionOpen, setIsQuickActionOpen] = useState(false);
+  const [isWalkthroughOpen, setIsWalkthroughOpen] = useState(false);
 
   const handleToggleSidebar = () => {
     setIsSidebarCollapsed((prev) => {
@@ -719,6 +721,7 @@ export default function App() {
             isMobileOpen={isMobileMenuOpen}
             onCloseMobile={() => setIsMobileMenuOpen(false)}
             onOpenQuickActions={() => setIsQuickActionOpen(true)}
+            onOpenWalkthrough={() => setIsWalkthroughOpen(true)}
             onLogout={handleLogout}
           />
 
@@ -753,6 +756,15 @@ export default function App() {
                 </div>
 
                 <div className="flex items-center gap-2.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setIsWalkthroughOpen(true)}
+                    title="Start Visual Platform Walkthrough"
+                    className="inline-flex items-center gap-2 px-3.5 py-2 min-h-[40px] rounded-xl border border-indigo-200 bg-indigo-50/70 hover:bg-indigo-100 text-indigo-700 font-bold text-xs transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 whitespace-nowrap shrink-0"
+                  >
+                    <Compass className="w-4 h-4 text-indigo-600 shrink-0" />
+                    <span className="hidden sm:inline">Start Walkthrough</span>
+                  </button>
                   <NotificationBellMenu
                     notifications={notifications}
                     unreadCount={unreadCount}
@@ -1361,6 +1373,21 @@ export default function App() {
               currentUser={currentUser}
             />
           )}
+
+          {/* Interactive Visual Platform Walkthrough */}
+          <PlatformWalkthrough
+            isOpen={isWalkthroughOpen}
+            onClose={() => setIsWalkthroughOpen(false)}
+            currentView={currentView}
+            onNavigate={(view) => {
+              if (allowedViews && !allowedViews.includes(view)) return;
+              if (view === 'developer' && !isAdmin) return;
+              setCurrentView(view);
+            }}
+            isAdmin={isAdmin}
+            allowedViews={allowedViews}
+            currentUser={currentUser}
+          />
         </div>
       )}
     </div>

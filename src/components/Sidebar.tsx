@@ -16,6 +16,7 @@ import {
   Zap,
   ClipboardCheck,
   Award,
+  Compass,
 } from 'lucide-react';
 
 export type PortalView =
@@ -147,6 +148,7 @@ interface SidebarProps {
   isMobileOpen: boolean;
   onCloseMobile: () => void;
   onOpenQuickActions: () => void;
+  onOpenWalkthrough: () => void;
   onLogout: () => void;
 }
 
@@ -168,6 +170,7 @@ export default function Sidebar({
   isMobileOpen,
   onCloseMobile,
   onOpenQuickActions,
+  onOpenWalkthrough,
   onLogout,
 }: SidebarProps) {
   useEffect(() => {
@@ -366,6 +369,21 @@ export default function Sidebar({
 
       {/* Account Footer */}
       <div className="border-t border-slate-200/80 p-3 space-y-2 shrink-0 bg-slate-50/50">
+        <button
+          type="button"
+          onClick={() => {
+            onOpenWalkthrough();
+            onCloseMobile();
+          }}
+          title={compact ? 'Start Platform Walkthrough' : undefined}
+          className={`w-full min-h-[40px] flex items-center rounded-xl text-xs font-semibold text-indigo-700 bg-indigo-50/80 hover:bg-indigo-100 border border-indigo-200/80 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
+            compact ? 'justify-center px-2 py-2' : 'gap-2.5 px-3 py-2'
+          }`}
+        >
+          <Compass className="w-4 h-4 shrink-0 text-indigo-600" />
+          {!compact && <span className="whitespace-nowrap">Start Walkthrough</span>}
+        </button>
+
         {!compact ? (
           <div className="flex items-center gap-2.5 px-2 py-1.5">
             <div className="w-8 h-8 rounded-full bg-slate-200 text-slate-700 font-bold text-xs flex items-center justify-center shrink-0">
