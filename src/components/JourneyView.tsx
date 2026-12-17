@@ -1202,6 +1202,7 @@ export default function JourneyView({ currentUser = 'admin', onNavigate, allowed
     if (!selectedBatchMeta) return;
     setSavingMentoringSetup(true);
     try {
+      const hasGroups = setup.groups.length > 0;
       const groupSummary = setup.groups.map((g) => `${g.name} (${g.size})`).join(', ');
       const totalPairs = setup.groups.reduce((sum, g) => sum + g.pairs.length, 0);
       await mutateBatchJourney(selectedBatchMeta, (record) => ({
@@ -1215,10 +1216,16 @@ export default function JourneyView({ currentUser = 'admin', onNavigate, allowed
           item.id === 'mentoring_cohort_setup'
             ? {
                 ...item,
-                completed: true,
-                completedAt: new Date().toISOString(),
-                completedBy: currentUser,
-                notes: `Configured ${setup.groups.length} group(s): ${groupSummary} · ${totalPairs} Coach/Coachee pairs`,
+                completed: hasGroups,
+                ...(hasGroups
+                  ? {
+                      completedAt: new Date().toISOString(),
+                      completedBy: currentUser,
+                      notes: `Configured ${setup.groups.length} group(s): ${groupSummary} · ${totalPairs} Coach/Coachee pairs`,
+                    }
+                  : {
+                      notes: 'All mentoring groups deleted',
+                    }),
               }
             : item
         ),

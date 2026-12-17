@@ -479,9 +479,16 @@ export default function MentoringSetupModal({
   };
 
   const handleRemoveGroup = (idx: number) => {
-    if (groups.length <= 1) return;
-    const nextSizes = groups.filter((_, i) => i !== idx).map((g) => g.size);
-    handleRegenerateFromSizes(nextSizes, false);
+    const remaining = groups
+      .filter((_, i) => i !== idx)
+      .map((g, i) => ({
+        ...g,
+        id: `group-${i + 1}`,
+        name: `Group ${String.fromCharCode(65 + i)}`,
+      }));
+    setGroups(remaining);
+    setSizeInputs(remaining.map((g) => String(g.size)));
+    setActiveGroupIdx((prev) => Math.min(prev, Math.max(0, remaining.length - 1)));
   };
 
   const handlePairChange = (
@@ -1091,16 +1098,14 @@ export default function MentoringSetupModal({
                     <span className="text-[11px] text-slate-400 font-medium">
                       ({group.members.length} assigned)
                     </span>
-                    {groups.length > 1 && (
-                      <button
-                        type="button"
-                        onClick={() => handleRemoveGroup(idx)}
-                        className="p-1 text-slate-400 hover:text-rose-600 rounded cursor-pointer"
-                        title={`Remove ${group.name}`}
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveGroup(idx)}
+                      className="p-1 text-slate-400 hover:text-rose-600 rounded cursor-pointer"
+                      title={`Delete ${group.name}`}
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
                   </div>
                 );
               })}
@@ -1118,39 +1123,50 @@ export default function MentoringSetupModal({
             )}
           </div>
 
-          {/* Group Selector Tabs */}
-          <div className="flex items-center gap-2 overflow-x-auto pb-1">
-            {groups.map((group, idx) => {
-              const gStat = validation.groupStats[idx];
-              const isSelected = idx === safeGroupIdx;
-              return (
-                <button
-                  key={group.id}
-                  type="button"
-                  onClick={() => setActiveGroupIdx(idx)}
-                  className={`px-4 py-2 rounded-xl border text-xs font-bold flex items-center gap-2 whitespace-nowrap cursor-pointer transition-colors ${
-                    isSelected
-                      ? 'bg-slate-900 text-white border-slate-900'
-                      : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-                  }`}
-                >
-                  <span>{group.name}</span>
-                  <span
-                    className={`px-1.5 py-0.5 rounded-md text-[10px] ${
-                      isSelected ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'
+          {groups.length === 0 ? (
+            <div className="p-6 rounded-2xl border border-dashed border-slate-300 bg-slate-50 text-center space-y-2">
+              <Users className="w-6 h-6 text-slate-400 mx-auto" />
+              <p className="text-xs font-semibold text-slate-700">
+                No mentoring groups configured.
+              </p>
+              <p className="text-[11px] text-slate-500">
+                Click <strong>+ Add Group</strong> or <strong>Auto-Split</strong> above to create a group, or click <strong>Save Mentoring Cohort Setup</strong> to clear groups.
+              </p>
+            </div>
+          ) : (
+            <div className="flex items-center gap-2 overflow-x-auto pb-1">
+              {groups.map((group, idx) => {
+                const gStat = validation.groupStats[idx];
+                const isSelected = idx === safeGroupIdx;
+                return (
+                  <button
+                    key={group.id}
+                    type="button"
+                    onClick={() => setActiveGroupIdx(idx)}
+                    className={`px-4 py-2 rounded-xl border text-xs font-bold flex items-center gap-2 whitespace-nowrap cursor-pointer transition-colors ${
+                      isSelected
+                        ? 'bg-slate-900 text-white border-slate-900'
+                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
                     }`}
                   >
-                    {group.size} seats
-                  </span>
-                  {gStat?.allExactOnceEach && gStat.isValidEvenSize && !gStat.hasSelfPair && (
-                    <CheckCircle2
-                      className={`w-3.5 h-3.5 ${isSelected ? 'text-emerald-300' : 'text-emerald-600'}`}
-                    />
-                  )}
-                </button>
-              );
-            })}
-          </div>
+                    <span>{group.name}</span>
+                    <span
+                      className={`px-1.5 py-0.5 rounded-md text-[10px] ${
+                        isSelected ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'
+                      }`}
+                    >
+                      {group.size} seats
+                    </span>
+                    {gStat?.allExactOnceEach && gStat.isValidEvenSize && !gStat.hasSelfPair && (
+                      <CheckCircle2
+                        className={`w-3.5 h-3.5 ${isSelected ? 'text-emerald-300' : 'text-emerald-600'}`}
+                      />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          )}
 
           {/* Active Group 2-Column Coach & Coachee Table + Role Balance */}
           {activeGroup && (
@@ -1291,13 +1307,15 @@ export default function MentoringSetupModal({
             <button
               type="button"
               onClick={handleExportPairsCsv}
-              className="px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-100 text-xs font-semibold text-slate-700 inline-flex items-center justify-center gap-1.5 cursor-pointer"
+              disabled={groups.length === 0}
+              className="px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-100 disabled:opacity-40 text-xs font-semibold text-slate-700 inline-flex items-center justify-center gap-1.5 cursor-pointer"
             >
               <Download className="w-3.5 h-3.5 text-slate-500" />
               Export Pairs CSV
             </button>
             <ShimmerButton
               type="button"
+              disabled={groups.length === 0}
               onClick={() =>
                 exportMentoringSchedulePdf({
                   batchName,

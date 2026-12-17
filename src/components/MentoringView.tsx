@@ -18,6 +18,7 @@ import {
   Search,
   Sliders,
   Sparkles,
+  Trash2,
   Users,
 } from 'lucide-react';
 import {
@@ -555,6 +556,7 @@ export default function MentoringView({
     if (!selectedBatchMeta) return;
     setSavingSetup(true);
     try {
+      const hasGroups = setup.groups.length > 0;
       const groupSummary = setup.groups.map((g) => `${g.name} (${g.size})`).join(', ');
       const totalPairs = setup.groups.reduce((sum, g) => sum + g.pairs.length, 0);
       await mutateBatchJourney(selectedBatchMeta, (record) => ({
@@ -568,10 +570,16 @@ export default function MentoringView({
           item.id === 'mentoring_cohort_setup'
             ? {
                 ...item,
-                completed: true,
-                completedAt: new Date().toISOString(),
-                completedBy: currentUser,
-                notes: `Configured ${setup.groups.length} group(s): ${groupSummary} · ${totalPairs} pairs`,
+                completed: hasGroups,
+                ...(hasGroups
+                  ? {
+                      completedAt: new Date().toISOString(),
+                      completedBy: currentUser,
+                      notes: `Configured ${setup.groups.length} group(s): ${groupSummary} · ${totalPairs} pairs`,
+                    }
+                  : {
+                      notes: 'All mentoring groups deleted',
+                    }),
               }
             : item
         ),
@@ -579,8 +587,10 @@ export default function MentoringView({
       void logActivity({
         actor: currentUser,
         area: 'journey',
-        action: 'Configured mentoring cohort pairs',
-        summary: `Saved Mentoring Setup for ${selectedBatchMeta.name}: ${groupSummary} (${totalPairs} pairs)`,
+        action: hasGroups ? 'Configured mentoring cohort pairs' : 'Cleared mentoring groups',
+        summary: hasGroups
+          ? `Saved Mentoring Setup for ${selectedBatchMeta.name}: ${groupSummary} (${totalPairs} pairs)`
+          : `Cleared all mentoring groups for ${selectedBatchMeta.name}`,
         targetId: selectedBatchMeta.id,
         targetLabel: selectedBatchMeta.name,
       });
@@ -588,6 +598,75 @@ export default function MentoringView({
     } catch (err) {
       console.error(err);
       alert('Failed to save mentoring cohort setup.');
+    } finally {
+      setSavingSetup(false);
+    }
+  };
+
+  const handleDeleteGroup = async (groupIdx: number) => {
+    if (!selectedBatchMeta) return;
+    const targetGroup = activeGroups[groupIdx];
+    if (!targetGroup) return;
+    if (
+      !window.confirm(
+        `Delete ${targetGroup.name} (${targetGroup.pairs.length} pairs) from ${selectedBatchMeta.name}?`
+      )
+    ) {
+      return;
+    }
+
+    setSavingSetup(true);
+    try {
+      const nextGroups = activeGroups
+        .filter((_, idx) => idx !== groupIdx)
+        .map((g, idx) => ({
+          ...g,
+          id: `group-${idx + 1}`,
+          name: `Group ${String.fromCharCode(65 + idx)}`,
+        }));
+      const hasGroups = nextGroups.length > 0;
+      const groupSummary = nextGroups.map((g) => `${g.name} (${g.size})`).join(', ');
+      const totalPairs = nextGroups.reduce((sum, g) => sum + g.pairs.length, 0);
+
+      await mutateBatchJourney(selectedBatchMeta, (record) => ({
+        ...record,
+        mentoringSetup: {
+          ...(record.mentoringSetup || {}),
+          groups: nextGroups,
+          updatedAt: new Date().toISOString(),
+          updatedBy: currentUser,
+        },
+        mentoringChecklist: record.mentoringChecklist.map((item) =>
+          item.id === 'mentoring_cohort_setup'
+            ? {
+                ...item,
+                completed: hasGroups,
+                ...(hasGroups
+                  ? {
+                      completedAt: new Date().toISOString(),
+                      completedBy: currentUser,
+                      notes: `Configured ${nextGroups.length} group(s): ${groupSummary} · ${totalPairs} pairs`,
+                    }
+                  : {
+                      notes: `Deleted ${targetGroup.name} — no mentoring groups remaining`,
+                    }),
+              }
+            : item
+        ),
+      }));
+
+      setPreviewGroupIdx((prev) => Math.min(prev, Math.max(0, nextGroups.length - 1)));
+      void logActivity({
+        actor: currentUser,
+        area: 'journey',
+        action: 'Deleted mentoring group',
+        summary: `Deleted ${targetGroup.name} from ${selectedBatchMeta.name} (${nextGroups.length} group(s) remaining)`,
+        targetId: selectedBatchMeta.id,
+        targetLabel: selectedBatchMeta.name,
+      });
+    } catch (err) {
+      console.error(err);
+      alert('Failed to delete mentoring group.');
     } finally {
       setSavingSetup(false);
     }
@@ -1155,21 +1234,56 @@ export default function MentoringView({
                   </div>
                 ) : (
                   <div className="space-y-4">
-                    <div className="flex items-center gap-2 overflow-x-auto pb-1">
-                      {activeGroups.map((g, idx) => (
+                    <div className="flex flex-wrap items-center justify-between gap-2 pb-1">
+                      <div className="flex items-center gap-2 overflow-x-auto">
+                        {activeGroups.map((g, idx) => {
+                          const isSelected = idx === safePreviewIdx;
+                          return (
+                            <div
+                              key={g.id}
+                              className={`inline-flex items-center rounded-xl border transition-colors ${
+                                isSelected
+                                  ? 'bg-slate-900 text-white border-slate-900'
+                                  : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                              }`}
+                            >
+                              <button
+                                type="button"
+                                onClick={() => setPreviewGroupIdx(idx)}
+                                className="px-3.5 py-1.5 text-xs font-bold cursor-pointer whitespace-nowrap"
+                              >
+                                {g.name} ({g.members.length}/{g.size} seats · {g.pairs.length} pairs)
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteGroup(idx)}
+                                disabled={savingSetup}
+                                title={`Delete ${g.name}`}
+                                aria-label={`Delete ${g.name}`}
+                                className={`pr-2.5 pl-1 py-1.5 border-l cursor-pointer disabled:opacity-40 transition-colors ${
+                                  isSelected
+                                    ? 'border-white/20 text-rose-300 hover:text-rose-200'
+                                    : 'border-slate-200 text-slate-400 hover:text-rose-600'
+                                }`}
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+
+                      {previewGroup && (
                         <button
-                          key={g.id}
                           type="button"
-                          onClick={() => setPreviewGroupIdx(idx)}
-                          className={`px-3.5 py-1.5 rounded-xl border text-xs font-bold cursor-pointer transition-colors ${
-                            idx === safePreviewIdx
-                              ? 'bg-slate-900 text-white border-slate-900'
-                              : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-                          }`}
+                          onClick={() => handleDeleteGroup(safePreviewIdx)}
+                          disabled={savingSetup}
+                          className="px-3 py-1.5 rounded-xl border border-rose-200 bg-rose-50/70 hover:bg-rose-100 text-rose-700 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-40 shrink-0"
                         >
-                          {g.name} ({g.members.length}/{g.size} seats · {g.pairs.length} pairs)
+                          <Trash2 className="w-3.5 h-3.5" />
+                          Delete {previewGroup.name}
                         </button>
-                      ))}
+                      )}
                     </div>
 
                     {previewGroup && (
