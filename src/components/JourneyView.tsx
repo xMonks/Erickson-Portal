@@ -35,6 +35,8 @@ import {
 import { motion } from 'motion/react';
 import { PortalView } from './Sidebar';
 import { logActivity } from '../utils/activityLogger';
+import { BorderBeam } from '@/components/ui/border-beam';
+import { ShimmerButton } from '@/components/ui/shimmer-button';
 import MentoringSetupModal, { MentoringCohortSetup } from './MentoringSetupModal';
 import JourneyMapCanvas, { DispatchLaunchTarget, MapMilestoneNode } from './JourneyMapCanvas';
 import { ALL_BUILTIN_TEMPLATES, buildResourceTemplateHtml } from './ResourcesView';
@@ -1729,12 +1731,27 @@ export default function JourneyView({ currentUser = 'admin', onNavigate, allowed
           {spotlightUpcoming ? (
             <div
               onClick={() => setSelectedBatchId(spotlightUpcoming.batch.id)}
-              className={`cursor-pointer rounded-2xl border p-4 sm:p-5 min-w-[300px] transition-all ${
+              className={`relative overflow-hidden cursor-pointer rounded-2xl border p-4 sm:p-5 min-w-[300px] transition-all ${
                 spotlightUpcoming.timer.status === 'action_window' && !spotlightUpcoming.timer.commsDone
                   ? 'bg-amber-50/80 border-amber-300 hover:border-amber-400'
                   : 'bg-slate-900 text-white border-slate-800 hover:bg-slate-800'
               }`}
             >
+              <BorderBeam
+                size={180}
+                duration={8}
+                borderWidth={1.5}
+                colorFrom={
+                  spotlightUpcoming.timer.status === 'action_window' && !spotlightUpcoming.timer.commsDone
+                    ? '#f59e0b'
+                    : '#38bdf8'
+                }
+                colorTo={
+                  spotlightUpcoming.timer.status === 'action_window' && !spotlightUpcoming.timer.commsDone
+                    ? '#ef4444'
+                    : '#818cf8'
+                }
+              />
               <div className="flex items-center justify-between gap-2 mb-2">
                 <span
                   className={`text-[11px] font-bold uppercase tracking-wider flex items-center gap-1.5 ${
@@ -2152,14 +2169,17 @@ export default function JourneyView({ currentUser = 'admin', onNavigate, allowed
                         Checklist Cards
                       </button>
                     </div>
-                    <button
+                    <ShimmerButton
                       type="button"
                       onClick={() => openDispatchModal('welcome_email')}
-                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-xs transition-colors cursor-pointer"
+                      background="linear-gradient(135deg, #2563eb 0%, #4338ca 100%)"
+                      shimmerColor="#e0f2fe"
+                      borderRadius="12px"
+                      className="px-3.5 py-2 text-xs font-semibold gap-1.5 shadow-xs"
                     >
                       <Mail className="w-3.5 h-3.5" />
                       Send Welcome Emails ({selectedBatchParticipants.length})
-                    </button>
+                    </ShimmerButton>
                     <button
                       type="button"
                       onClick={() => openDispatchModal('calendar_invites')}
@@ -3483,6 +3503,7 @@ export default function JourneyView({ currentUser = 'admin', onNavigate, allowed
               : undefined
           }
           participants={selectedBatchParticipants}
+          allParticipants={participants}
           initialSetup={selectedJourney.mentoringSetup}
           isSaving={savingMentoringSetup}
           onClose={() => setShowMentoringSetupModal(false)}

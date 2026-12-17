@@ -1312,7 +1312,31 @@ export default function QuickActionPanel({ isOpen, onClose, currentUser }: Quick
   const [showRecipientDropdown, setShowRecipientDropdown] = useState(false);
 
   // 1. Add Participant Form State
-  const [addForm, setAddForm] = useState({
+  const [addForm, setAddForm] = useState<{
+    firstName: string;
+    lastName: string;
+    email: string;
+    countryCode: string;
+    phone: string;
+    company: string;
+    designation: string;
+    gender: string;
+    batchNumber: string;
+    city: string;
+    industry: string;
+    linkedIn: string;
+    coachingJourney: string;
+    programCategory: string;
+    otherPrograms?: string;
+    cmm?: string;
+    tcc?: string;
+    tlc?: string;
+    leadSource: string;
+    clientPartner: string;
+    totalAmount: string;
+    paymentReceived: string;
+    paymentStatus: string;
+  }>({
     firstName: "",
     lastName: "",
     email: "",

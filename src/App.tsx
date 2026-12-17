@@ -18,8 +18,13 @@ import SummaryIntelligenceView from "./components/SummaryIntelligenceView";
 import JourneyView from "./components/JourneyView";
 import QuickActionPanel from "./components/QuickActionPanel";
 import Sidebar, { PortalView, PORTAL_NAV_ITEMS } from "./components/Sidebar";
+import NotificationBellMenu from "./components/NotificationBellMenu";
 import { getCourseTimingParagraph } from "./utils/timingUtils";
 import { logActivity } from "./utils/activityLogger";
+import { usePortalNotifications } from "./utils/usePortalNotifications";
+import { MagicCard } from "@/components/ui/magic-card";
+import { BorderBeam } from "@/components/ui/border-beam";
+import { ShimmerButton } from "@/components/ui/shimmer-button";
 
 const extractStartDate = (part1String?: string, batchStartDate?: string) => {
   if (batchStartDate) return batchStartDate;
@@ -304,6 +309,18 @@ export default function App() {
   const activeNavItem = PORTAL_NAV_ITEMS.find((item) => item.id === currentView) || PORTAL_NAV_ITEMS[0];
   const ActiveNavIcon = activeNavItem.icon;
 
+  const {
+    notifications,
+    upcomingMilestones,
+    unreadCount,
+    lastSeenMs,
+    markAllRead,
+  } = usePortalNotifications({
+    enabled: isLoggedIn,
+    currentUser,
+    allowedViews,
+  });
+
   const handleSendEmail = async (e: React.FormEvent, isTest: boolean = false, targetEmail?: string) => {
     if (e) e.preventDefault();
     
@@ -583,84 +600,98 @@ export default function App() {
           </div>
 
           {/* Right Side: Login Portal */}
-          <div className="flex-1 flex items-center justify-center p-8 sm:p-12 lg:p-16">
-            <motion.div 
+          <div className="flex-1 flex items-center justify-center p-6 sm:p-10 lg:p-16 bg-slate-50/50">
+            <motion.div
               initial={{ opacity: 0, x: 20 }}
               animate={{ opacity: 1, x: 0 }}
-              className="w-full max-w-md space-y-10"
+              className="w-full max-w-md"
             >
-              <div className="space-y-4">
-                <div className="mb-6">
-                  <span className="text-xs font-black text-blue-600 tracking-wider uppercase">Welcome Portal</span>
-                  <h2 className="text-2xl font-black text-slate-900 tracking-tight mt-1">Erickson India</h2>
-                </div>
-                <div className="space-y-2">
-                  <h1 className="text-3xl font-bold text-slate-900 tracking-tight">Portal Login</h1>
-                  <p className="text-slate-500 text-lg">Please enter your credentials to access the Welcome Portal.</p>
-                </div>
-              </div>
-
-              <form onSubmit={handleLogin} className="space-y-6">
-                <div className="space-y-5">
-                  <div className="space-y-2">
-                    <label className="text-sm font-bold text-slate-700 uppercase tracking-wider">Username</label>
-                    <div className="relative">
-                      <div className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400">
-                        <User className="w-5 h-5" />
-                      </div>
-                      <input
-                        type="text"
-                        required
-                        value={username}
-                        onChange={(e) => setUsername(e.target.value)}
-                        placeholder="Enter your username"
-                        className="w-full pl-12 pr-4 py-4 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none transition-all"
-                      />
+              <MagicCard
+                className="relative rounded-3xl shadow-xl border border-slate-200/80"
+                gradientColor="#dbeafe"
+                gradientOpacity={0.45}
+                gradientFrom="#3b82f6"
+                gradientTo="#6366f1"
+              >
+                <div className="relative p-7 sm:p-9 space-y-8 overflow-hidden rounded-3xl">
+                  <BorderBeam size={200} duration={9} colorFrom="#3b82f6" colorTo="#6366f1" />
+                  <div className="space-y-4">
+                    <div className="mb-4">
+                      <span className="text-xs font-black text-blue-600 tracking-wider uppercase">Welcome Portal</span>
+                      <h2 className="text-2xl font-black text-slate-900 tracking-tight mt-1">Erickson India</h2>
+                    </div>
+                    <div className="space-y-2">
+                      <h1 className="text-3xl font-bold text-slate-900 tracking-tight">Portal Login</h1>
+                      <p className="text-slate-500 text-base">Please enter your credentials to access the Welcome Portal.</p>
                     </div>
                   </div>
-                  <div className="space-y-2">
-                    <label className="text-sm font-bold text-slate-700 uppercase tracking-wider">Password</label>
-                    <div className="relative">
-                      <div className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400">
-                        <Lock className="w-5 h-5" />
+
+                  <form onSubmit={handleLogin} className="space-y-6">
+                    <div className="space-y-5">
+                      <div className="space-y-2">
+                        <label className="text-sm font-bold text-slate-700 uppercase tracking-wider">Username</label>
+                        <div className="relative">
+                          <div className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400">
+                            <User className="w-5 h-5" />
+                          </div>
+                          <input
+                            type="text"
+                            required
+                            value={username}
+                            onChange={(e) => setUsername(e.target.value)}
+                            placeholder="Enter your username"
+                            className="w-full pl-12 pr-4 py-3.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none transition-all"
+                          />
+                        </div>
                       </div>
-                      <input
-                        type="password"
-                        required
-                        value={password}
-                        onChange={(e) => setPassword(e.target.value)}
-                        placeholder="••••••••"
-                        className="w-full pl-12 pr-4 py-4 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none transition-all"
-                      />
+                      <div className="space-y-2">
+                        <label className="text-sm font-bold text-slate-700 uppercase tracking-wider">Password</label>
+                        <div className="relative">
+                          <div className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400">
+                            <Lock className="w-5 h-5" />
+                          </div>
+                          <input
+                            type="password"
+                            required
+                            value={password}
+                            onChange={(e) => setPassword(e.target.value)}
+                            placeholder="••••••••"
+                            className="w-full pl-12 pr-4 py-3.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none transition-all"
+                          />
+                        </div>
+                      </div>
                     </div>
+
+                    {loginError && (
+                      <motion.div
+                        initial={{ opacity: 0, y: -10 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        className="p-4 bg-rose-50 border border-rose-100 rounded-xl flex items-center gap-3 text-rose-600"
+                      >
+                        <AlertCircle className="w-5 h-5 flex-shrink-0" />
+                        <p className="text-sm font-semibold">{loginError}</p>
+                      </motion.div>
+                    )}
+
+                    <ShimmerButton
+                      type="submit"
+                      background="linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%)"
+                      shimmerColor="#e0f2fe"
+                      borderRadius="12px"
+                      className="w-full py-4 font-bold text-base shadow-xl shadow-blue-100 gap-2 group"
+                    >
+                      Sign In
+                      <ChevronRight className="w-5 h-5 group-hover:translate-x-1 transition-transform" />
+                    </ShimmerButton>
+                  </form>
+
+                  <div className="pt-6 border-t border-slate-100 text-center">
+                    <p className="text-sm text-slate-400">
+                      © 2026 Erickson Coaching International India
+                    </p>
                   </div>
                 </div>
-
-                {loginError && (
-                  <motion.div 
-                    initial={{ opacity: 0, y: -10 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    className="p-4 bg-rose-50 border border-rose-100 rounded-xl flex items-center gap-3 text-rose-600"
-                  >
-                    <AlertCircle className="w-5 h-5 flex-shrink-0" />
-                    <p className="text-sm font-semibold">{loginError}</p>
-                  </motion.div>
-                )}
-
-                <button
-                  type="submit"
-                  className="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-4 rounded-xl shadow-xl shadow-blue-100 transition-all transform hover:-translate-y-0.5 active:translate-y-0 flex items-center justify-center gap-2 group"
-                >
-                  Sign In
-                  <ChevronRight className="w-5 h-5 group-hover:translate-x-1 transition-transform" />
-                </button>
-              </form>
-
-              <div className="pt-8 border-t border-slate-100 text-center">
-                <p className="text-sm text-slate-400">
-                  © 2026 Erickson Coaching International India
-                </p>
-              </div>
+              </MagicCard>
             </motion.div>
           </div>
         </div>
@@ -715,8 +746,21 @@ export default function App() {
                   </div>
                 </div>
 
-                {!allowedViews && (
-                  <div className="flex items-center gap-2.5 shrink-0">
+                <div className="flex items-center gap-2.5 shrink-0">
+                  <NotificationBellMenu
+                    notifications={notifications}
+                    unreadCount={unreadCount}
+                    lastSeenMs={lastSeenMs}
+                    isAdmin={isAdmin}
+                    allowedViews={allowedViews}
+                    onMarkAllRead={markAllRead}
+                    onNavigate={(view) => {
+                      if (allowedViews && !allowedViews.includes(view)) return;
+                      if (view === 'developer' && !isAdmin) return;
+                      setCurrentView(view);
+                    }}
+                  />
+                  {!allowedViews && (
                     <button
                       type="button"
                       onClick={() => setIsQuickActionOpen(true)}
@@ -729,14 +773,26 @@ export default function App() {
                         ⌘K
                       </kbd>
                     </button>
-                  </div>
-                )}
+                  )}
+                </div>
               </div>
             </header>
 
             <main className="flex-1 w-full max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 py-6 lg:py-8 space-y-10">
             {currentView === 'dashboard' ? (
-              <DashboardView currentUser={currentUser} />
+              <DashboardView
+                currentUser={currentUser}
+                notifications={notifications}
+                upcomingMilestones={upcomingMilestones}
+                unreadCount={unreadCount}
+                lastSeenMs={lastSeenMs}
+                onMarkAllRead={markAllRead}
+                onNavigate={(view) => {
+                  if (allowedViews && !allowedViews.includes(view)) return;
+                  if (view === 'developer' && !isAdmin) return;
+                  setCurrentView(view);
+                }}
+              />
             ) : currentView === 'targets' ? (
               <TargetsView currentUser={currentUser} />
             ) : currentView === 'si' ? (

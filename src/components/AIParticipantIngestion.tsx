@@ -9,6 +9,7 @@ import { collection, doc, writeBatch } from "firebase/firestore";
 import { db } from "../firebase";
 import { DEFAULT_PROGRAM_CATEGORY, PROGRAM_CATEGORY_OPTIONS, normalizeProgramCategory } from "../utils/programCategory";
 import { logActivity } from "../utils/activityLogger";
+import { ShimmerButton } from "@/components/ui/shimmer-button";
 
 export interface ExtractedParticipant {
   firstName: string;
@@ -324,11 +325,14 @@ export default function AIParticipantIngestion({
             </div>
           )}
 
-          <button
+          <ShimmerButton
             type="button"
             onClick={handleConvert}
             disabled={isConverting || !rawText.trim()}
-            className="w-full flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-gradient-to-r from-indigo-600 via-purple-600 to-blue-600 text-white font-semibold text-sm shadow-md hover:from-indigo-700 hover:to-blue-700 transition-all disabled:opacity-50 cursor-pointer disabled:cursor-not-allowed"
+            background="linear-gradient(90deg, #4f46e5 0%, #9333ea 50%, #2563eb 100%)"
+            shimmerColor="#fde68a"
+            borderRadius="12px"
+            className="w-full py-3 text-sm font-semibold gap-2 shadow-md disabled:opacity-50 disabled:cursor-not-allowed"
           >
             {isConverting ? (
               <>
@@ -341,7 +345,7 @@ export default function AIParticipantIngestion({
                 Convert with AI
               </>
             )}
-          </button>
+          </ShimmerButton>
         </div>
       </div>
 

@@ -5,6 +5,8 @@ import {
 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 import AIParticipantIngestion from "./AIParticipantIngestion";
+import AutomationBeamPipeline from "./AutomationBeamPipeline";
+import { BorderBeam } from "@/components/ui/border-beam";
 
 interface Message {
   id: string;
@@ -287,7 +289,8 @@ export default function AIView() {
   return (
     <div className="space-y-6 pb-12">
       {/* Title Header with explicit model feedback */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white p-6 rounded-3xl border border-slate-100 shadow-sm">
+      <div className="relative overflow-hidden flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white p-6 rounded-3xl border border-slate-100 shadow-sm">
+        <BorderBeam size={180} duration={9} colorFrom="#6366f1" colorTo="#3b82f6" />
         <div>
           <h2 className="text-2xl font-black text-slate-900 tracking-tight flex items-center gap-2">
             <Sparkles className="text-blue-600 w-6 h-6 animate-pulse" />
@@ -303,6 +306,9 @@ export default function AIView() {
           <span className="text-xs font-extrabold text-blue-700">Gemini 3.8 Flash</span>
         </div>
       </div>
+
+      {/* Live Magic UI Animated Beam Pipeline */}
+      <AutomationBeamPipeline />
 
       {/* Sub Navigation Mode Switcher */}
       <div className="flex items-center justify-between border-b border-slate-200 pb-1">

@@ -14,6 +14,8 @@ import { saveAs } from "file-saver";
 import Papa from "papaparse";
 import TeamTargetsDashboard from "./TeamTargetsDashboard";
 import { logActivity } from "../utils/activityLogger";
+import { NumberTicker } from "@/components/ui/number-ticker";
+import { BorderBeam } from "@/components/ui/border-beam";
 
 // Default Channel Targets
 const DEFAULT_CHANNEL_TARGETS = [
@@ -584,6 +586,7 @@ export default function TargetsView({ currentUser = "admin" }: { currentUser?: s
 
       {/* Top Banner Header */}
       <div className="relative bg-gradient-to-r from-slate-900 via-blue-950 to-indigo-900 text-white rounded-3xl p-6 sm:p-8 lg:p-10 shadow-2xl border border-slate-800 overflow-hidden">
+        <BorderBeam size={240} duration={11} colorFrom="#60a5fa" colorTo="#f59e0b" />
         <div className="absolute top-0 right-0 -mt-12 -mr-12 w-96 h-96 bg-blue-500/10 rounded-full blur-3xl pointer-events-none" />
         <div className="absolute bottom-0 left-1/3 -mb-12 w-80 h-80 bg-indigo-500/10 rounded-full blur-3xl pointer-events-none" />
 
@@ -647,7 +650,8 @@ export default function TargetsView({ currentUser = "admin" }: { currentUser?: s
               {selectedMonth === "all" ? "Total 5-Month Target" : `${MONTH_NAMES[selectedMonth]} Target`}
             </p>
             <p className="text-2xl sm:text-3xl font-black text-white mt-1 font-mono">
-              {displayFilteredStats.target.toLocaleString()} <span className="text-xs text-blue-300 font-normal">Leads</span>
+              <NumberTicker value={displayFilteredStats.target} className="text-white font-mono tracking-normal" />{" "}
+              <span className="text-xs text-blue-300 font-normal">Leads</span>
             </p>
           </div>
 
@@ -663,7 +667,11 @@ export default function TargetsView({ currentUser = "admin" }: { currentUser?: s
           <div className="bg-white/5 rounded-2xl p-4 border border-white/10 backdrop-blur-sm">
             <p className="text-slate-400 font-bold uppercase tracking-wider text-[10px]">Top Target Source</p>
             <p className="text-2xl sm:text-3xl font-black text-blue-400 mt-1 font-mono">
-              {selectedMonth === "all" ? "1,200" : Math.round(1200 * MONTH_WEIGHTS[selectedMonth])} <span className="text-xs text-blue-300 font-normal">Google</span>
+              <NumberTicker
+                value={selectedMonth === "all" ? 1200 : Math.round(1200 * MONTH_WEIGHTS[selectedMonth])}
+                className="text-blue-400 font-mono tracking-normal"
+              />{" "}
+              <span className="text-xs text-blue-300 font-normal">Google</span>
             </p>
           </div>
 
@@ -671,7 +679,7 @@ export default function TargetsView({ currentUser = "admin" }: { currentUser?: s
             <p className="text-slate-400 font-bold uppercase tracking-wider text-[10px]">Current Achieved Leads</p>
             <div className="flex items-baseline gap-2 mt-1">
               <p className="text-2xl sm:text-3xl font-black text-amber-300 font-mono">
-                {displayFilteredStats.actual.toLocaleString()}
+                <NumberTicker value={displayFilteredStats.actual} className="text-amber-300 font-mono tracking-normal" />
               </p>
               <p className="text-xs text-slate-300 font-bold">
                 ({displayFilteredStats.pct}% Progress)

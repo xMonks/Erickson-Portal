@@ -16,6 +16,11 @@ import {
   getBatchTargetSpec,
   isAdvancedProgram,
 } from '../utils/tascTargets';
+import NotificationBentoSection from './NotificationBentoSection';
+import type { PortalNotification, UpcomingMilestonePreview } from '../utils/usePortalNotifications';
+import type { PortalView } from './Sidebar';
+import { NumberTicker } from '@/components/ui/number-ticker';
+import { MagicCard } from '@/components/ui/magic-card';
 
 interface Participant {
   id: string;
@@ -42,6 +47,12 @@ interface Participant {
 
 interface DashboardViewProps {
   currentUser?: string;
+  notifications?: PortalNotification[];
+  upcomingMilestones?: UpcomingMilestonePreview[];
+  unreadCount?: number;
+  lastSeenMs?: number;
+  onMarkAllRead?: () => void;
+  onNavigate?: (view: PortalView) => void;
 }
 
 const COLORS = ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899', '#06b6d4'];
@@ -70,7 +81,15 @@ const DEFAULT_BATCH_RECORDS = [
   },
 ];
 
-export default function DashboardView({ currentUser = 'admin' }: DashboardViewProps) {
+export default function DashboardView({
+  currentUser = 'admin',
+  notifications = [],
+  upcomingMilestones = [],
+  unreadCount = 0,
+  lastSeenMs = 0,
+  onMarkAllRead,
+  onNavigate,
+}: DashboardViewProps) {
   const [participants, setParticipants] = useState<Participant[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedBatch, setSelectedBatch] = useState<string>('all');
@@ -635,7 +654,10 @@ export default function DashboardView({ currentUser = 'admin' }: DashboardViewPr
             
             <div className="mt-6 flex items-baseline gap-4">
               <h3 className="text-6xl font-black tracking-tight text-transparent bg-clip-text bg-gradient-to-r from-blue-400 to-indigo-300">
-                {stats.totalParticipants}
+                <NumberTicker
+                  value={stats.totalParticipants}
+                  className="text-transparent bg-clip-text bg-gradient-to-r from-blue-400 to-indigo-300 tracking-tight"
+                />
               </h3>
               <div>
                 <p className="text-xs font-bold text-slate-300">Enrolled Leaders</p>
@@ -649,72 +671,104 @@ export default function DashboardView({ currentUser = 'admin' }: DashboardViewPr
               <p className="text-[10px] text-slate-400 uppercase tracking-wider font-bold">Geographic Footprint</p>
               <p className="font-extrabold text-white mt-0.5 flex items-center gap-1">
                 <Globe className="w-3.5 h-3.5 text-amber-400" />
-                {stats.uniqueCitiesCount} Unique Cities
+                <NumberTicker value={stats.uniqueCitiesCount} className="text-white tracking-normal" /> Unique Cities
               </p>
             </div>
             <div>
               <p className="text-[10px] text-slate-400 uppercase tracking-wider font-bold">Industry Sectors</p>
               <p className="font-extrabold text-white mt-0.5 flex items-center gap-1">
                 <Briefcase className="w-3.5 h-3.5 text-blue-400" />
-                {stats.uniqueIndustriesCount} Industries
+                <NumberTicker value={stats.uniqueIndustriesCount} className="text-white tracking-normal" /> Industries
               </p>
             </div>
           </div>
         </motion.div>
 
         {/* CARD 2: ACC Credentials (Spans 1 col) */}
-        <motion.div 
+        <motion.div
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ delay: 0.1 }}
-          className="bg-white p-6 rounded-3xl border border-slate-100 shadow-sm relative overflow-hidden flex flex-col justify-between group hover:-translate-y-1 hover:shadow-md transition-all duration-300"
+          className="rounded-3xl hover:-translate-y-1 hover:shadow-md transition-all duration-300"
         >
-          <div className="absolute -bottom-10 -right-10 w-28 h-28 bg-emerald-500/5 rounded-full blur-2xl group-hover:bg-emerald-500/10 transition-colors" />
-          
-          <div className="flex items-center justify-between">
-            <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-xl border border-emerald-100">
-              ACC Level
-            </span>
-            <div className="p-2.5 bg-emerald-50 text-emerald-600 rounded-xl">
-              <CheckCircle2 className="w-4 h-4" />
+          <MagicCard
+            className="h-full rounded-3xl border border-slate-100 shadow-sm"
+            gradientColor="#d1fae5"
+            gradientOpacity={0.55}
+            gradientFrom="#10b981"
+            gradientTo="#3b82f6"
+          >
+            <div className="p-6 h-full relative overflow-hidden flex flex-col justify-between min-h-[220px]">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-xl border border-emerald-100">
+                  ACC Level
+                </span>
+                <div className="p-2.5 bg-emerald-50 text-emerald-600 rounded-xl">
+                  <CheckCircle2 className="w-4 h-4" />
+                </div>
+              </div>
+
+              <div className="mt-4">
+                <p className="text-4xl font-extrabold text-slate-900 tracking-tight">
+                  <NumberTicker value={stats.accCount} className="text-slate-900 tracking-tight" />
+                </p>
+                <h4 className="text-xs font-bold text-slate-800 mt-1">ACC Credentials</h4>
+                <p className="text-[10px] text-slate-400 mt-1 font-medium">
+                  {stats.totalParticipants > 0 ? Math.round((stats.accCount / stats.totalParticipants) * 100) : 0}% of total enrollees
+                </p>
+              </div>
             </div>
-          </div>
-          
-          <div className="mt-4">
-            <p className="text-4xl font-extrabold text-slate-900 tracking-tight">{stats.accCount}</p>
-            <h4 className="text-xs font-bold text-slate-800 mt-1">ACC Credentials</h4>
-            <p className="text-[10px] text-slate-400 mt-1 font-medium">
-              {stats.totalParticipants > 0 ? Math.round((stats.accCount / stats.totalParticipants) * 100) : 0}% of total enrollees
-            </p>
-          </div>
+          </MagicCard>
         </motion.div>
 
         {/* CARD 3: PCC Credentials (Spans 1 col) */}
-        <motion.div 
+        <motion.div
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ delay: 0.15 }}
-          className="bg-white p-6 rounded-3xl border border-slate-100 shadow-sm relative overflow-hidden flex flex-col justify-between group hover:-translate-y-1 hover:shadow-md transition-all duration-300"
+          className="rounded-3xl hover:-translate-y-1 hover:shadow-md transition-all duration-300"
         >
-          <div className="absolute -bottom-10 -right-10 w-28 h-28 bg-indigo-500/5 rounded-full blur-2xl group-hover:bg-indigo-500/10 transition-colors" />
-          
-          <div className="flex items-center justify-between">
-            <span className="text-[10px] font-bold text-indigo-700 bg-indigo-50 px-2.5 py-1 rounded-xl border border-indigo-100">
-              PCC Level
-            </span>
-            <div className="p-2.5 bg-indigo-50 text-indigo-600 rounded-xl">
-              <TrendingUp className="w-4 h-4" />
+          <MagicCard
+            className="h-full rounded-3xl border border-slate-100 shadow-sm"
+            gradientColor="#e0e7ff"
+            gradientOpacity={0.55}
+            gradientFrom="#6366f1"
+            gradientTo="#3b82f6"
+          >
+            <div className="p-6 h-full relative overflow-hidden flex flex-col justify-between min-h-[220px]">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-bold text-indigo-700 bg-indigo-50 px-2.5 py-1 rounded-xl border border-indigo-100">
+                  PCC Level
+                </span>
+                <div className="p-2.5 bg-indigo-50 text-indigo-600 rounded-xl">
+                  <TrendingUp className="w-4 h-4" />
+                </div>
+              </div>
+
+              <div className="mt-4">
+                <p className="text-4xl font-extrabold text-slate-900 tracking-tight">
+                  <NumberTicker value={stats.pccCount} className="text-slate-900 tracking-tight" />
+                </p>
+                <h4 className="text-xs font-bold text-slate-800 mt-1">PCC Credentials</h4>
+                <p className="text-[10px] text-slate-400 mt-1 font-medium">
+                  {stats.totalParticipants > 0 ? Math.round((stats.pccCount / stats.totalParticipants) * 100) : 0}% of total enrollees
+                </p>
+              </div>
             </div>
-          </div>
-          
-          <div className="mt-4">
-            <p className="text-4xl font-extrabold text-slate-900 tracking-tight">{stats.pccCount}</p>
-            <h4 className="text-xs font-bold text-slate-800 mt-1">PCC Credentials</h4>
-            <p className="text-[10px] text-slate-400 mt-1 font-medium">
-              {stats.totalParticipants > 0 ? Math.round((stats.pccCount / stats.totalParticipants) * 100) : 0}% of total enrollees
-            </p>
-          </div>
+          </MagicCard>
         </motion.div>
+
+        {/* MAGIC UI BENTO GRID: Live Notifications & Upcoming Milestones */}
+        <div className="md:col-span-2 lg:col-span-4">
+          <NotificationBentoSection
+            notifications={notifications}
+            upcomingMilestones={upcomingMilestones}
+            unreadCount={unreadCount}
+            lastSeenMs={lastSeenMs}
+            onMarkAllRead={onMarkAllRead}
+            onNavigate={onNavigate}
+          />
+        </div>
 
         {/* CARD 4: Batch Enrollment Trends (Spans 3 cols) */}
         <motion.div 
@@ -755,30 +809,40 @@ export default function DashboardView({ currentUser = 'admin' }: DashboardViewPr
         </motion.div>
 
         {/* CARD 5: Pathway to ACC (Spans 1 col) */}
-        <motion.div 
+        <motion.div
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ delay: 0.25 }}
-          className="bg-white p-6 rounded-3xl border border-slate-100 shadow-sm relative overflow-hidden flex flex-col justify-between group hover:-translate-y-1 hover:shadow-md transition-all duration-300"
+          className="rounded-3xl hover:-translate-y-1 hover:shadow-md transition-all duration-300"
         >
-          <div className="absolute -bottom-10 -right-10 w-28 h-28 bg-amber-500/5 rounded-full blur-2xl group-hover:bg-amber-500/10 transition-colors" />
-          
-          <div className="flex items-center justify-between">
-            <span className="text-[10px] font-bold text-amber-700 bg-amber-50 px-2.5 py-1 rounded-xl border border-amber-100">
-              Pathway
-            </span>
-            <div className="p-2.5 bg-amber-50 text-amber-600 rounded-xl">
-              <Activity className="w-4 h-4" />
+          <MagicCard
+            className="h-full rounded-3xl border border-slate-100 shadow-sm"
+            gradientColor="#fef3c7"
+            gradientOpacity={0.55}
+            gradientFrom="#f59e0b"
+            gradientTo="#f97316"
+          >
+            <div className="p-6 h-full relative overflow-hidden flex flex-col justify-between">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-bold text-amber-700 bg-amber-50 px-2.5 py-1 rounded-xl border border-amber-100">
+                  Pathway
+                </span>
+                <div className="p-2.5 bg-amber-50 text-amber-600 rounded-xl">
+                  <Activity className="w-4 h-4" />
+                </div>
+              </div>
+
+              <div className="mt-4">
+                <p className="text-4xl font-extrabold text-slate-900 tracking-tight">
+                  <NumberTicker value={stats.pathwayCount} className="text-slate-900 tracking-tight" />
+                </p>
+                <h4 className="text-xs font-bold text-slate-800 mt-1">Pathway to ACC</h4>
+                <p className="text-[10px] text-slate-400 mt-1 font-medium">
+                  {stats.totalParticipants > 0 ? Math.round((stats.pathwayCount / stats.totalParticipants) * 100) : 0}% of total enrollees
+                </p>
+              </div>
             </div>
-          </div>
-          
-          <div className="mt-4">
-            <p className="text-4xl font-extrabold text-slate-900 tracking-tight">{stats.pathwayCount}</p>
-            <h4 className="text-xs font-bold text-slate-800 mt-1">Pathway to ACC</h4>
-            <p className="text-[10px] text-slate-400 mt-1 font-medium">
-              {stats.totalParticipants > 0 ? Math.round((stats.pathwayCount / stats.totalParticipants) * 100) : 0}% of total enrollees
-            </p>
-          </div>
+          </MagicCard>
         </motion.div>
 
         {/* CARD 6: Industry Distribution (Spans 2 cols) */}

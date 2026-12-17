@@ -27,6 +27,7 @@ import {
   Tooltip,
 } from 'recharts';
 import { saveAs } from 'file-saver';
+import { NumberTicker } from '@/components/ui/number-ticker';
 import { normalizeClientPartner, matchesClientPartner } from '../utils/clientPartner';
 import { normalizeLeadSource } from '../utils/leadSource';
 import { DEFAULT_PROGRAM_CATEGORY, normalizeProgramCategory } from '../utils/programCategory';
@@ -3517,7 +3518,7 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
 
             <div className="flex items-baseline gap-1.5 font-mono tabular-nums">
               <span className="text-3xl font-black text-slate-950">
-                {leadOwnerYearlyReport.essentialsCard.enrolled}
+                <NumberTicker value={leadOwnerYearlyReport.essentialsCard.enrolled} className="text-slate-950 font-mono tracking-normal" />
               </span>
               <span className="text-xs font-bold text-slate-400">
                 / {leadOwnerYearlyReport.essentialsCard.target} seats
@@ -3615,7 +3616,7 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
 
             <div className="flex items-baseline gap-1.5 font-mono tabular-nums">
               <span className="text-3xl font-black text-slate-950">
-                {leadOwnerYearlyReport.advancedCard.enrolled}
+                <NumberTicker value={leadOwnerYearlyReport.advancedCard.enrolled} className="text-slate-950 font-mono tracking-normal" />
               </span>
               <span className="text-xs font-bold text-slate-400">
                 / {leadOwnerYearlyReport.advancedCard.target} seats

@@ -18,6 +18,7 @@ import {
 import { normalizeClientPartner, matchesClientPartner } from '../utils/clientPartner';
 import { normalizeProgramCategory } from '../utils/programCategory';
 import { logActivity } from '../utils/activityLogger';
+import { NumberTicker } from '@/components/ui/number-ticker';
 import {
   CORE_TEAM_MEMBERS,
   CoreTeamMember,
@@ -415,7 +416,7 @@ export default function TeamTargetsDashboard({
             </div>
             <div className="mt-2 flex items-baseline gap-2">
               <span className="text-2xl sm:text-3xl font-black text-slate-950 font-mono">
-                {dashboardStats.grandActualSeats}
+                <NumberTicker value={dashboardStats.grandActualSeats} className="text-slate-950 font-mono tracking-normal" />
               </span>
               <span className="text-xs font-bold text-slate-500 font-mono">
                 / {FY26_27_TOTAL_SEATS} seats

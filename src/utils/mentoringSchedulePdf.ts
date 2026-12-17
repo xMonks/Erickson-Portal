@@ -13,9 +13,12 @@ export interface MentoringSessionSlot {
   topicLabel?: string; // Introduction | Demo Session Discussion
 }
 
+export type WeekendCadence = 'sat_sun' | 'saturday' | 'sunday';
+
 export interface MentoringScheduleSettings {
   mentorName?: string;
   coordinatorEmail?: string;
+  weekendCadence?: WeekendCadence;
   submissionDeadlineDate?: string; // YYYY-MM-DD
   oralAssessmentDate?: string; // YYYY-MM-DD
   sessions?: MentoringSessionSlot[];
@@ -64,13 +67,53 @@ export function formatOrdinalDate(ymd?: string): string {
   return `${day}${suffix} ${month} ${year}`;
 }
 
-function nextSaturdayOnOrAfter(ymd?: string): string {
+function nextWeekdayOnOrAfter(ymd: string | undefined, targetDow: number): string {
   const base = parseYmdUtc(ymd) || new Date();
   const utc = new Date(Date.UTC(base.getUTCFullYear(), base.getUTCMonth(), base.getUTCDate()));
   const dow = utc.getUTCDay(); // 0=Sun..6=Sat
-  const delta = (6 - dow + 7) % 7;
+  const delta = (targetDow - dow + 7) % 7;
   utc.setUTCDate(utc.getUTCDate() + delta);
   return toYmdUtc(utc);
+}
+
+function getAnchorSaturday(mentoringStartYmd?: string, existingFirstDate?: string): string {
+  if (mentoringStartYmd) {
+    return nextWeekdayOnOrAfter(mentoringStartYmd, 6);
+  }
+  const dt = parseYmdUtc(existingFirstDate);
+  if (dt) {
+    const dow = dt.getUTCDay();
+    if (dow === 0) return addDaysYmd(toYmdUtc(dt), -1); // Sunday -> same weekend's Saturday
+    return nextWeekdayOnOrAfter(toYmdUtc(dt), 6);
+  }
+  return nextWeekdayOnOrAfter(undefined, 6);
+}
+
+export function computeSessionDatesForCadence(
+  anchorSaturday: string,
+  cadence: WeekendCadence,
+  count: number = 9
+): string[] {
+  if (cadence === 'saturday') {
+    return Array.from({ length: count }, (_, idx) => addDaysYmd(anchorSaturday, idx * 7));
+  }
+  if (cadence === 'sunday') {
+    const firstSunday = addDaysYmd(anchorSaturday, 1);
+    return Array.from({ length: count }, (_, idx) => addDaysYmd(firstSunday, idx * 7));
+  }
+  // 'sat_sun': Wk1 Sat (Intro), then Wk2..Wk5 Sat+Sun pairs (9 total)
+  const w1Sat = anchorSaturday;
+  const w2Sat = addDaysYmd(w1Sat, 7);
+  const w2Sun = addDaysYmd(w2Sat, 1);
+  const w3Sat = addDaysYmd(w2Sat, 7);
+  const w3Sun = addDaysYmd(w3Sat, 1);
+  const w4Sat = addDaysYmd(w3Sat, 7);
+  const w4Sun = addDaysYmd(w4Sat, 1);
+  const w5Sat = addDaysYmd(w4Sat, 7);
+  const w5Sun = addDaysYmd(w5Sat, 1);
+  const pattern = [w1Sat, w2Sat, w2Sun, w3Sat, w3Sun, w4Sat, w4Sun, w5Sat, w5Sun];
+  if (count <= pattern.length) return pattern.slice(0, count);
+  return pattern;
 }
 
 const SESSION_ORDINALS = [
@@ -85,43 +128,71 @@ const SESSION_ORDINALS = [
   'Ninth',
 ];
 
+const DEFAULT_SESSION_TEMPLATES: Array<Omit<MentoringSessionSlot, 'date'>> = [
+  { sessionNumber: 1, sessionLabel: SESSION_ORDINALS[0], timeRange: '09:30 AM to 11:00 AM', kind: 'intro', topicLabel: 'Introduction' },
+  { sessionNumber: 2, sessionLabel: SESSION_ORDINALS[1], timeRange: '10:00 AM to 11:30 AM', kind: 'pairs' },
+  { sessionNumber: 3, sessionLabel: SESSION_ORDINALS[2], timeRange: '10:00 AM to 11:30 AM', kind: 'pairs' },
+  { sessionNumber: 4, sessionLabel: SESSION_ORDINALS[3], timeRange: '10:00 AM to 11:00 AM', kind: 'demo', topicLabel: 'Demo Session Discussion' },
+  { sessionNumber: 5, sessionLabel: SESSION_ORDINALS[4], timeRange: '10:00 AM to 11:30 AM', kind: 'pairs' },
+  { sessionNumber: 6, sessionLabel: SESSION_ORDINALS[5], timeRange: '10:00 AM to 11:30 AM', kind: 'pairs' },
+  { sessionNumber: 7, sessionLabel: SESSION_ORDINALS[6], timeRange: '10:00 AM to 11:00 AM', kind: 'demo', topicLabel: 'Demo Session Discussion' },
+  { sessionNumber: 8, sessionLabel: SESSION_ORDINALS[7], timeRange: '10:00 AM to 11:30 AM', kind: 'pairs' },
+  { sessionNumber: 9, sessionLabel: SESSION_ORDINALS[8], timeRange: '10:00 AM to 11:00 AM', kind: 'pairs' },
+];
+
 export function buildDefaultScheduleSettings(
   mentoringStartYmd?: string,
   existing?: MentoringScheduleSettings
 ): MentoringScheduleSettings {
-  const w1Sat = nextSaturdayOnOrAfter(mentoringStartYmd);
-  const w2Sat = addDaysYmd(w1Sat, 7);
-  const w2Sun = addDaysYmd(w2Sat, 1);
-  const w3Sat = addDaysYmd(w2Sat, 7);
-  const w3Sun = addDaysYmd(w3Sat, 1);
-  const w4Sat = addDaysYmd(w3Sat, 7);
-  const w4Sun = addDaysYmd(w4Sat, 1);
-  const w5Sat = addDaysYmd(w4Sat, 7);
-  const w5Sun = addDaysYmd(w5Sat, 1);
+  const cadence: WeekendCadence = existing?.weekendCadence || 'sat_sun';
+  const anchorSat = getAnchorSaturday(mentoringStartYmd, existing?.sessions?.[0]?.date);
+  const dates = computeSessionDatesForCadence(anchorSat, cadence, 9);
 
-  const defaultSessions: MentoringSessionSlot[] = [
-    { sessionNumber: 1, sessionLabel: SESSION_ORDINALS[0], date: w1Sat, timeRange: '09:30 AM to 11:00 AM', kind: 'intro', topicLabel: 'Introduction' },
-    { sessionNumber: 2, sessionLabel: SESSION_ORDINALS[1], date: w2Sat, timeRange: '10:00 AM to 11:30 AM', kind: 'pairs' },
-    { sessionNumber: 3, sessionLabel: SESSION_ORDINALS[2], date: w2Sun, timeRange: '10:00 AM to 11:30 AM', kind: 'pairs' },
-    { sessionNumber: 4, sessionLabel: SESSION_ORDINALS[3], date: w3Sat, timeRange: '10:00 AM to 11:00 AM', kind: 'demo', topicLabel: 'Demo Session Discussion' },
-    { sessionNumber: 5, sessionLabel: SESSION_ORDINALS[4], date: w3Sun, timeRange: '10:00 AM to 11:30 AM', kind: 'pairs' },
-    { sessionNumber: 6, sessionLabel: SESSION_ORDINALS[5], date: w4Sat, timeRange: '10:00 AM to 11:30 AM', kind: 'pairs' },
-    { sessionNumber: 7, sessionLabel: SESSION_ORDINALS[6], date: w4Sun, timeRange: '10:00 AM to 11:00 AM', kind: 'demo', topicLabel: 'Demo Session Discussion' },
-    { sessionNumber: 8, sessionLabel: SESSION_ORDINALS[7], date: w5Sat, timeRange: '10:00 AM to 11:30 AM', kind: 'pairs' },
-    { sessionNumber: 9, sessionLabel: SESSION_ORDINALS[8], date: w5Sun, timeRange: '10:00 AM to 11:00 AM', kind: 'pairs' },
-  ];
+  const defaultSessions: MentoringSessionSlot[] = DEFAULT_SESSION_TEMPLATES.map((tpl, idx) => ({
+    ...tpl,
+    date: dates[idx],
+  }));
 
   const sessions = existing?.sessions?.length === 9 ? existing.sessions : defaultSessions;
-  const lastSessionDate = sessions[sessions.length - 1]?.date || w5Sun;
+  const lastSessionDate = sessions[sessions.length - 1]?.date || dates[dates.length - 1];
   const defaultSubmit = addDaysYmd(lastSessionDate, 6);
   const defaultOral = addDaysYmd(defaultSubmit, 7);
 
   return {
     mentorName: existing?.mentorName ?? '',
     coordinatorEmail: existing?.coordinatorEmail || 'savneet.kaur@xmonks.com',
+    weekendCadence: cadence,
     submissionDeadlineDate: existing?.submissionDeadlineDate || defaultSubmit,
     oralAssessmentDate: existing?.oralAssessmentDate || defaultOral,
     sessions,
+  };
+}
+
+export function applyWeekendCadenceToSchedule(
+  schedule: MentoringScheduleSettings,
+  cadence: WeekendCadence,
+  mentoringStartYmd?: string
+): MentoringScheduleSettings {
+  const anchorSat = getAnchorSaturday(mentoringStartYmd, schedule.sessions?.[0]?.date);
+  const currentSessions =
+    schedule.sessions?.length === 9
+      ? schedule.sessions
+      : DEFAULT_SESSION_TEMPLATES.map((tpl) => ({ ...tpl, date: anchorSat }));
+  const dates = computeSessionDatesForCadence(anchorSat, cadence, currentSessions.length);
+  const nextSessions = currentSessions.map((sess, idx) => ({
+    ...sess,
+    date: dates[idx] || sess.date,
+  }));
+  const lastDate = nextSessions[nextSessions.length - 1]?.date || anchorSat;
+  const nextSubmit = addDaysYmd(lastDate, 6);
+  const nextOral = addDaysYmd(nextSubmit, 7);
+
+  return {
+    ...schedule,
+    weekendCadence: cadence,
+    sessions: nextSessions,
+    submissionDeadlineDate: nextSubmit,
+    oralAssessmentDate: nextOral,
   };
 }
 

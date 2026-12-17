@@ -10,21 +10,29 @@ import {
   Loader2,
   Plus,
   RefreshCw,
+  RotateCcw,
+  Search,
   Trash2,
+  UserMinus,
+  UserPlus,
   Users,
   X,
 } from 'lucide-react';
 import {
+  applyWeekendCadenceToSchedule,
   buildDefaultScheduleSettings,
   exportMentoringSchedulePdf,
   getWeekdayName,
   MentoringScheduleSettings,
+  WeekendCadence,
 } from '../utils/mentoringSchedulePdf';
+import { ShimmerButton } from '@/components/ui/shimmer-button';
 
 export interface MentoringMemberRef {
   id: string;
   name: string;
   email: string;
+  sourceBatch?: string;
 }
 
 export interface MentoringPairRow {
@@ -45,15 +53,26 @@ export interface MentoringGroup {
 
 export interface MentoringCohortSetup {
   groups: MentoringGroup[];
+  excludedMemberIds?: string[];
+  includedMembers?: MentoringMemberRef[];
   schedule?: MentoringScheduleSettings;
   updatedAt?: string;
   updatedBy?: string;
 }
 
+export interface ParticipantSearchCandidate {
+  id: string;
+  firstName: string;
+  lastName: string;
+  email: string;
+  batchNumber?: string;
+}
+
 interface MentoringSetupModalProps {
   batchName: string;
   mentoringStartDate?: string;
-  participants: Array<{ id: string; firstName: string; lastName: string; email: string }>;
+  participants: Array<{ id: string; firstName: string; lastName: string; email: string; batchNumber?: string }>;
+  allParticipants?: ParticipantSearchCandidate[];
   initialSetup?: MentoringCohortSetup;
   isSaving: boolean;
   onClose: () => void;
@@ -156,33 +175,71 @@ export default function MentoringSetupModal({
   batchName,
   mentoringStartDate,
   participants,
+  allParticipants = [],
   initialSetup,
   isSaving,
   onClose,
   onSave,
 }: MentoringSetupModalProps) {
-  const memberPool: MentoringMemberRef[] = useMemo(
+  const currentBatchPool: MentoringMemberRef[] = useMemo(
     () =>
       participants.map((p) => ({
         id: p.id,
         name: `${p.firstName || ''} ${p.lastName || ''}`.trim() || p.email || 'Participant',
         email: p.email || '',
+        ...(p.batchNumber ? { sourceBatch: String(p.batchNumber).trim() } : {}),
       })),
     [participants]
   );
 
+  const [excludedMemberIds, setExcludedMemberIds] = useState<string[]>(() =>
+    Array.isArray(initialSetup?.excludedMemberIds) ? initialSetup.excludedMemberIds : []
+  );
+  const [includedMembers, setIncludedMembers] = useState<MentoringMemberRef[]>(() =>
+    Array.isArray(initialSetup?.includedMembers) ? initialSetup.includedMembers : []
+  );
+  const [inclusionSearch, setInclusionSearch] = useState('');
+  const [showRosterPanel, setShowRosterPanel] = useState(true);
+
+  const computeEffectivePool = (excludedIds: string[], included: MentoringMemberRef[]): MentoringMemberRef[] => {
+    const excludedSet = new Set(excludedIds);
+    const currentBatchIds = new Set(currentBatchPool.map((m) => m.id));
+    const activeCurrent = currentBatchPool.filter((m) => !excludedSet.has(m.id));
+    const activeInclusions = included.filter(
+      (m) => !excludedSet.has(m.id) && !currentBatchIds.has(m.id)
+    );
+    return [...activeCurrent, ...activeInclusions];
+  };
+
+  const memberPool: MentoringMemberRef[] = useMemo(
+    () => computeEffectivePool(excludedMemberIds, includedMembers),
+    [currentBatchPool, excludedMemberIds, includedMembers]
+  );
+
   const [groups, setGroups] = useState<MentoringGroup[]>(() => {
+    const initialPool = computeEffectivePool(
+      Array.isArray(initialSetup?.excludedMemberIds) ? initialSetup.excludedMemberIds : [],
+      Array.isArray(initialSetup?.includedMembers) ? initialSetup.includedMembers : []
+    );
     if (initialSetup?.groups?.length) {
       return initialSetup.groups;
     }
-    const defaultSizes = computeRecommendedGroupSizes(memberPool.length);
-    return buildGroupsFromSizes(defaultSizes, memberPool, false);
+    const defaultSizes = computeRecommendedGroupSizes(initialPool.length);
+    return buildGroupsFromSizes(defaultSizes, initialPool, false);
   });
 
   const [activeGroupIdx, setActiveGroupIdx] = useState(0);
-  const [sizeInputs, setSizeInputs] = useState<string[]>(() =>
-    (initialSetup?.groups?.length ? initialSetup.groups.map((g) => g.size) : computeRecommendedGroupSizes(memberPool.length)).map(String)
-  );
+  const [sizeInputs, setSizeInputs] = useState<string[]>(() => {
+    const initialPool = computeEffectivePool(
+      Array.isArray(initialSetup?.excludedMemberIds) ? initialSetup.excludedMemberIds : [],
+      Array.isArray(initialSetup?.includedMembers) ? initialSetup.includedMembers : []
+    );
+    return (
+      initialSetup?.groups?.length
+        ? initialSetup.groups.map((g) => g.size)
+        : computeRecommendedGroupSizes(initialPool.length)
+    ).map(String);
+  });
   const [scheduleSettings, setScheduleSettings] = useState<MentoringScheduleSettings>(() =>
     buildDefaultScheduleSettings(mentoringStartDate, initialSetup?.schedule)
   );
@@ -300,8 +357,96 @@ export default function MentoringSetupModal({
     );
   };
 
-  const handleRegenerateFromSizes = (targetSizes: number[], shuffle: boolean) => {
-    const nextGroups = buildGroupsFromSizes(targetSizes, memberPool, shuffle);
+  const syncGroupsWithPool = (nextPool: MentoringMemberRef[]) => {
+    const poolById = new Map(nextPool.map((m) => [m.id, m]));
+    const assignedIds = new Set<string>();
+
+    // Preserve existing group assignments for remaining members
+    const updatedGroups = groups.map((g) => {
+      const keptMembers = g.members
+        .filter((m) => poolById.has(m.id))
+        .map((m) => poolById.get(m.id)!);
+      keptMembers.forEach((m) => assignedIds.add(m.id));
+      return { ...g, members: keptMembers };
+    });
+
+    // Place any newly included or restored members into groups with open capacity
+    const unassigned = nextPool.filter((m) => !assignedIds.has(m.id));
+    unassigned.forEach((member) => {
+      const openGroup = updatedGroups.find((g) => g.members.length < g.size);
+      if (openGroup) {
+        openGroup.members.push(member);
+      } else if (updatedGroups.length > 0) {
+        const last = updatedGroups[updatedGroups.length - 1];
+        last.size += 2;
+        last.members.push(member);
+      }
+    });
+
+    const rebuilt = updatedGroups.map((g) => ({
+      ...g,
+      pairs: buildGroupPairs(g.members, g.size),
+    }));
+    setGroups(rebuilt);
+    setSizeInputs(rebuilt.map((g) => String(g.size)));
+  };
+
+  const handleToggleExcludeMember = (memberId: string) => {
+    const exists = excludedMemberIds.includes(memberId);
+    const nextExcluded = exists
+      ? excludedMemberIds.filter((id) => id !== memberId)
+      : [...excludedMemberIds, memberId];
+    setExcludedMemberIds(nextExcluded);
+    syncGroupsWithPool(computeEffectivePool(nextExcluded, includedMembers));
+  };
+
+  const handleIncludeExternalMember = (candidate: ParticipantSearchCandidate) => {
+    const cleanName =
+      `${candidate.firstName || ''} ${candidate.lastName || ''}`.trim() ||
+      candidate.email ||
+      'Participant';
+    const cleanBatch = candidate.batchNumber ? String(candidate.batchNumber).trim() : '';
+    const ref: MentoringMemberRef = {
+      id: candidate.id,
+      name: cleanBatch ? `${cleanName} (B${cleanBatch})` : cleanName,
+      email: candidate.email || '',
+      ...(cleanBatch ? { sourceBatch: cleanBatch } : {}),
+    };
+    if (includedMembers.some((m) => m.id === ref.id)) return;
+    const nextIncluded = [...includedMembers, ref];
+    const nextExcluded = excludedMemberIds.filter((id) => id !== ref.id);
+    setIncludedMembers(nextIncluded);
+    setExcludedMemberIds(nextExcluded);
+    syncGroupsWithPool(computeEffectivePool(nextExcluded, nextIncluded));
+    setInclusionSearch('');
+  };
+
+  const handleRemoveIncludedMember = (memberId: string) => {
+    const nextIncluded = includedMembers.filter((m) => m.id !== memberId);
+    setIncludedMembers(nextIncluded);
+    syncGroupsWithPool(computeEffectivePool(excludedMemberIds, nextIncluded));
+  };
+
+  const inclusionSearchResults = useMemo(() => {
+    const q = inclusionSearch.trim().toLowerCase();
+    const currentIds = new Set(currentBatchPool.map((m) => m.id));
+    const includedIds = new Set(includedMembers.map((m) => m.id));
+    const eligible = allParticipants.filter(
+      (p) => !currentIds.has(p.id) && !includedIds.has(p.id)
+    );
+    if (!q) return [];
+    return eligible
+      .filter((p) => {
+        const fullName = `${p.firstName || ''} ${p.lastName || ''}`.toLowerCase();
+        const email = (p.email || '').toLowerCase();
+        const batch = String(p.batchNumber || '').toLowerCase();
+        return fullName.includes(q) || email.includes(q) || batch.includes(q) || `batch ${batch}`.includes(q);
+      })
+      .slice(0, 8);
+  }, [inclusionSearch, allParticipants, currentBatchPool, includedMembers]);
+
+  const handleRegenerateFromSizes = (targetSizes: number[], shuffle: boolean, customPool?: MentoringMemberRef[]) => {
+    const nextGroups = buildGroupsFromSizes(targetSizes, customPool ?? memberPool, shuffle);
     setGroups(nextGroups);
     setSizeInputs(targetSizes.map(String));
     setActiveGroupIdx((prev) => Math.min(prev, Math.max(0, nextGroups.length - 1)));
@@ -392,7 +537,10 @@ export default function MentoringSetupModal({
               </span>
               <span className="px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 text-[11px] font-semibold inline-flex items-center gap-1">
                 <Users className="w-3 h-3 text-slate-500" />
-                {memberPool.length} Enrolled · {validation.totalConfiguredSeats} Mentoring Seats
+                {memberPool.length} Joining ({currentBatchPool.length} Batch
+                {excludedMemberIds.length > 0 ? ` - ${excludedMemberIds.length} Excl` : ''}
+                {includedMembers.length > 0 ? ` + ${includedMembers.length} Incl` : ''}) ·{' '}
+                {validation.totalConfiguredSeats} Mentoring Seats
               </span>
             </div>
             <h3 className="text-xl font-bold text-slate-900 mt-1">
@@ -436,6 +584,13 @@ export default function MentoringSetupModal({
                     {scheduleSettings.sessions[scheduleSettings.sessions.length - 1]?.date})
                   </span>
                 )}
+                <span className="px-2 py-0.5 rounded-full bg-white border border-indigo-200 text-[10px] font-bold text-indigo-700">
+                  {scheduleSettings.weekendCadence === 'saturday'
+                    ? 'Saturday Only'
+                    : scheduleSettings.weekendCadence === 'sunday'
+                    ? 'Sunday Only'
+                    : 'Sat & Sun'}
+                </span>
               </div>
               <span className="text-xs font-semibold text-indigo-700 inline-flex items-center gap-1 shrink-0">
                 {showScheduleEditor ? 'Hide' : 'Configure for PDF'}
@@ -515,6 +670,51 @@ export default function MentoringSetupModal({
                   </div>
                 </div>
 
+                {/* Weekend Day Cadence Selector */}
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 rounded-xl bg-slate-50 border border-slate-200/80">
+                  <div>
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-slate-700 block">
+                      Weekend Session Cadence
+                    </span>
+                    <span className="text-[11px] text-slate-500">
+                      Auto-schedule all 9 sessions on Saturdays only, Sundays only, or both Saturday &amp; Sunday.
+                    </span>
+                  </div>
+                  <div className="inline-flex items-center p-1 rounded-xl bg-white border border-slate-200 shadow-2xs shrink-0">
+                    {(
+                      [
+                        { id: 'saturday', label: 'Saturday Only' },
+                        { id: 'sunday', label: 'Sunday Only' },
+                        { id: 'sat_sun', label: 'Both (Sat & Sun)' },
+                      ] as const
+                    ).map((opt) => {
+                      const active = (scheduleSettings.weekendCadence || 'sat_sun') === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() =>
+                            setScheduleSettings((prev) =>
+                              applyWeekendCadenceToSchedule(
+                                prev,
+                                opt.id as WeekendCadence,
+                                mentoringStartDate
+                              )
+                            )
+                          }
+                          className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                            active
+                              ? 'bg-indigo-600 text-white shadow-xs'
+                              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
                 <div className="border border-slate-200 rounded-xl overflow-hidden">
                   <div className="max-h-56 overflow-y-auto">
                     <table className="w-full text-left text-xs">
@@ -582,6 +782,197 @@ export default function MentoringSetupModal({
                       </tbody>
                     </table>
                   </div>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Roster Exceptions (Exclude Current) & Cross-Batch Inclusions */}
+          <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden shadow-2xs">
+            <button
+              type="button"
+              onClick={() => setShowRosterPanel((v) => !v)}
+              className="w-full px-4 py-3 flex items-center justify-between gap-3 text-left bg-slate-50/80 hover:bg-slate-100/70 transition-colors cursor-pointer"
+            >
+              <div className="flex items-center gap-2.5 flex-wrap">
+                <Users className="w-4 h-4 text-blue-600 shrink-0" />
+                <span className="text-xs font-bold text-slate-900">
+                  Exceptions &amp; Previous-Batch Inclusions
+                </span>
+                <span className="px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-[10px] font-bold text-emerald-700">
+                  {memberPool.length} Active for Pairing
+                </span>
+                {excludedMemberIds.length > 0 && (
+                  <span className="px-2 py-0.5 rounded-full bg-rose-50 border border-rose-200 text-[10px] font-bold text-rose-700">
+                    {excludedMemberIds.length} Excluded
+                  </span>
+                )}
+                {includedMembers.length > 0 && (
+                  <span className="px-2 py-0.5 rounded-full bg-indigo-50 border border-indigo-200 text-[10px] font-bold text-indigo-700">
+                    +{includedMembers.length} Included
+                  </span>
+                )}
+              </div>
+              <span className="text-xs font-semibold text-slate-600 inline-flex items-center gap-1 shrink-0">
+                {showRosterPanel ? 'Hide' : 'Manage Roster'}
+                {showRosterPanel ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+              </span>
+            </button>
+
+            {showRosterPanel && (
+              <div className="p-4 border-t border-slate-200 grid grid-cols-1 lg:grid-cols-2 gap-4">
+                {/* Left: Exclusions from Current Batch */}
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <h5 className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                        <UserMinus className="w-3.5 h-3.5 text-rose-500" />
+                        Current Batch Roster (Exclude Opt-Outs)
+                      </h5>
+                      <p className="text-[11px] text-slate-500">
+                        Click a participant to exclude them if they are not joining mentoring.
+                      </p>
+                    </div>
+                  </div>
+
+                  {currentBatchPool.length === 0 ? (
+                    <p className="text-xs text-slate-400 italic py-2">
+                      No enrolled participants found in this batch yet.
+                    </p>
+                  ) : (
+                    <div className="flex flex-wrap gap-1.5 max-h-36 overflow-y-auto p-2 rounded-xl bg-slate-50 border border-slate-200/80">
+                      {currentBatchPool.map((m) => {
+                        const isExcluded = excludedMemberIds.includes(m.id);
+                        return (
+                          <button
+                            key={m.id}
+                            type="button"
+                            onClick={() => handleToggleExcludeMember(m.id)}
+                            title={
+                              isExcluded
+                                ? `Click to include ${m.name} back in pairing`
+                                : `Click to exclude ${m.name} from pairing`
+                            }
+                            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs font-semibold transition-all cursor-pointer ${
+                              isExcluded
+                                ? 'bg-rose-50 border-rose-200 text-rose-700 hover:bg-rose-100'
+                                : 'bg-white border-slate-200 text-slate-800 hover:border-rose-300 hover:bg-rose-50/40'
+                            }`}
+                          >
+                            <span className={isExcluded ? 'line-through opacity-75' : ''}>
+                              {m.name}
+                            </span>
+                            {isExcluded ? (
+                              <RotateCcw className="w-3 h-3 text-rose-600 shrink-0" />
+                            ) : (
+                              <X className="w-3 h-3 text-slate-400 shrink-0" />
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                {/* Right: Inclusions from Previous / Other Batches */}
+                <div className="space-y-2.5">
+                  <div>
+                    <h5 className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                      <UserPlus className="w-3.5 h-3.5 text-indigo-600" />
+                      Include Previous / Other Batch Participants
+                    </h5>
+                    <p className="text-[11px] text-slate-500">
+                      Search by name, email, or batch number (e.g. Batch 68) to add to pairing.
+                    </p>
+                  </div>
+
+                  <div className="relative">
+                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      value={inclusionSearch}
+                      onChange={(e) => setInclusionSearch(e.target.value)}
+                      placeholder="Search participant name, email, or batch..."
+                      className="w-full pl-8 pr-8 py-1.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+                    />
+                    {inclusionSearch && (
+                      <button
+                        type="button"
+                        onClick={() => setInclusionSearch('')}
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+
+                    {inclusionSearch.trim() && (
+                      <div className="mt-1.5 rounded-xl border border-indigo-200 bg-white shadow-lg max-h-44 overflow-y-auto divide-y divide-slate-100">
+                        {inclusionSearchResults.length === 0 ? (
+                          <div className="px-3 py-2.5 text-xs text-slate-400 text-center">
+                            No matching participants from other batches found.
+                          </div>
+                        ) : (
+                          inclusionSearchResults.map((cand) => {
+                            const fullName =
+                              `${cand.firstName || ''} ${cand.lastName || ''}`.trim() ||
+                              cand.email ||
+                              'Participant';
+                            return (
+                              <div
+                                key={cand.id}
+                                className="px-3 py-2 flex items-center justify-between gap-2 hover:bg-indigo-50/40"
+                              >
+                                <div className="min-w-0">
+                                  <div className="flex items-center gap-1.5">
+                                    <span className="text-xs font-bold text-slate-900 truncate">
+                                      {fullName}
+                                    </span>
+                                    {cand.batchNumber && (
+                                      <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 text-[10px] font-bold shrink-0">
+                                        Batch {cand.batchNumber}
+                                      </span>
+                                    )}
+                                  </div>
+                                  <p className="text-[11px] text-slate-500 truncate font-mono">
+                                    {cand.email || 'No email'}
+                                  </p>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => handleIncludeExternalMember(cand)}
+                                  className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                                >
+                                  <Plus className="w-3 h-3" />
+                                  Include
+                                </button>
+                              </div>
+                            );
+                          })
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  {includedMembers.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5 p-2 rounded-xl bg-indigo-50/50 border border-indigo-200/80">
+                      {includedMembers.map((m) => (
+                        <span
+                          key={m.id}
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-indigo-200 text-xs font-semibold text-indigo-900"
+                        >
+                          <span>{m.name}</span>
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveIncludedMember(m.id)}
+                            className="text-indigo-400 hover:text-rose-600 cursor-pointer"
+                            title={`Remove ${m.name}`}
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                  )}
                 </div>
               </div>
             )}
@@ -885,7 +1276,7 @@ export default function MentoringSetupModal({
               <Download className="w-3.5 h-3.5 text-slate-500" />
               Export Pairs CSV
             </button>
-            <button
+            <ShimmerButton
               type="button"
               onClick={() =>
                 exportMentoringSchedulePdf({
@@ -895,13 +1286,16 @@ export default function MentoringSetupModal({
                   onlyGroupIndex: groups.length > 1 ? safeGroupIdx : undefined,
                 })
               }
-              className="px-3.5 py-2 rounded-xl border border-orange-300 bg-orange-50 hover:bg-orange-100 text-xs font-bold text-orange-900 inline-flex items-center justify-center gap-1.5 cursor-pointer shadow-2xs"
+              background="#0f172a"
+              shimmerColor="#fb923c"
+              borderRadius="12px"
+              className="px-3.5 py-2 text-xs font-bold gap-1.5 shadow-xs"
             >
-              <FileText className="w-3.5 h-3.5 text-orange-600" />
+              <FileText className="w-3.5 h-3.5 text-orange-400" />
               {groups.length > 1
                 ? `Export ${activeGroup?.name || 'Group'} Schedule PDF`
                 : 'Export Schedule PDF'}
-            </button>
+            </ShimmerButton>
             {groups.length > 1 && (
               <button
                 type="button"
@@ -935,6 +1329,8 @@ export default function MentoringSetupModal({
               onClick={() =>
                 onSave({
                   groups,
+                  excludedMemberIds,
+                  includedMembers,
                   schedule: scheduleSettings,
                   updatedAt: new Date().toISOString(),
                 })

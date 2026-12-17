@@ -35,6 +35,7 @@ import type {
 } from '../shared/journeySchedule';
 import { formatYmdReadable, getMilestoneEmailAction } from '../shared/journeySchedule';
 import type { PortalView } from './Sidebar';
+import { BorderBeam } from '@/components/ui/border-beam';
 
 export interface DispatchLaunchTarget {
   mode: 'welcome_email' | 'calendar_invites' | 'mentoring_email' | 'resource_email';
@@ -816,7 +817,13 @@ export default function JourneyMapCanvas({
 
       {/* Selected Milestone Action Dock + Quick Custom Step Adder */}
       {selectedNode && (
-        <div className="bg-white rounded-3xl border border-slate-200 shadow-sm p-6 space-y-5">
+        <div className="relative overflow-hidden bg-white rounded-3xl border border-slate-200 shadow-sm p-6 space-y-5">
+          <BorderBeam
+            size={170}
+            duration={10}
+            colorFrom={selectedNode.item.completed ? '#10b981' : '#38bdf8'}
+            colorTo={selectedNode.item.completed ? '#06b6d4' : '#6366f1'}
+          />
           <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4">
             <div className="space-y-2 max-w-3xl">
               <div className="flex flex-wrap items-center gap-2">
