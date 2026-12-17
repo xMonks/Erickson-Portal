@@ -1,8 +1,12 @@
 import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  Calendar,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Download,
+  FileText,
   Loader2,
   Plus,
   RefreshCw,
@@ -10,6 +14,12 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import {
+  buildDefaultScheduleSettings,
+  exportMentoringSchedulePdf,
+  getWeekdayName,
+  MentoringScheduleSettings,
+} from '../utils/mentoringSchedulePdf';
 
 export interface MentoringMemberRef {
   id: string;
@@ -35,12 +45,14 @@ export interface MentoringGroup {
 
 export interface MentoringCohortSetup {
   groups: MentoringGroup[];
+  schedule?: MentoringScheduleSettings;
   updatedAt?: string;
   updatedBy?: string;
 }
 
 interface MentoringSetupModalProps {
   batchName: string;
+  mentoringStartDate?: string;
   participants: Array<{ id: string; firstName: string; lastName: string; email: string }>;
   initialSetup?: MentoringCohortSetup;
   isSaving: boolean;
@@ -142,6 +154,7 @@ function buildGroupsFromSizes(
 
 export default function MentoringSetupModal({
   batchName,
+  mentoringStartDate,
   participants,
   initialSetup,
   isSaving,
@@ -170,6 +183,10 @@ export default function MentoringSetupModal({
   const [sizeInputs, setSizeInputs] = useState<string[]>(() =>
     (initialSetup?.groups?.length ? initialSetup.groups.map((g) => g.size) : computeRecommendedGroupSizes(memberPool.length)).map(String)
   );
+  const [scheduleSettings, setScheduleSettings] = useState<MentoringScheduleSettings>(() =>
+    buildDefaultScheduleSettings(mentoringStartDate, initialSetup?.schedule)
+  );
+  const [showScheduleEditor, setShowScheduleEditor] = useState(false);
 
   const safeGroupIdx = Math.min(activeGroupIdx, Math.max(0, groups.length - 1));
   const activeGroup = groups[safeGroupIdx];
@@ -396,6 +413,180 @@ export default function MentoringSetupModal({
 
         {/* Body */}
         <div className="p-6 overflow-y-auto space-y-6 flex-1">
+          {/* Schedule & PDF Export Settings Bar */}
+          <div className="rounded-2xl border border-indigo-200/80 bg-indigo-50/40 overflow-hidden">
+            <button
+              type="button"
+              onClick={() => setShowScheduleEditor((v) => !v)}
+              className="w-full px-4 py-3 flex items-center justify-between gap-3 text-left hover:bg-indigo-50/80 transition-colors cursor-pointer"
+            >
+              <div className="flex items-center gap-2.5 flex-wrap">
+                <Calendar className="w-4 h-4 text-indigo-600 shrink-0" />
+                <span className="text-xs font-bold text-slate-900">
+                  Schedule Dates, Mentor &amp; Oral Assessment PDF Details
+                </span>
+                {scheduleSettings.mentorName && (
+                  <span className="px-2 py-0.5 rounded-full bg-white border border-indigo-200 text-[10px] font-bold text-indigo-700">
+                    Mentor: {scheduleSettings.mentorName}
+                  </span>
+                )}
+                {scheduleSettings.sessions?.[0]?.date && (
+                  <span className="text-[11px] text-slate-600">
+                    9 Sessions ({scheduleSettings.sessions[0].date} &rarr;{' '}
+                    {scheduleSettings.sessions[scheduleSettings.sessions.length - 1]?.date})
+                  </span>
+                )}
+              </div>
+              <span className="text-xs font-semibold text-indigo-700 inline-flex items-center gap-1 shrink-0">
+                {showScheduleEditor ? 'Hide' : 'Configure for PDF'}
+                {showScheduleEditor ? (
+                  <ChevronUp className="w-3.5 h-3.5" />
+                ) : (
+                  <ChevronDown className="w-3.5 h-3.5" />
+                )}
+              </span>
+            </button>
+
+            {showScheduleEditor && (
+              <div className="px-4 pb-4 pt-2 border-t border-indigo-200/60 bg-white space-y-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                      Mentor Name (Header)
+                    </label>
+                    <input
+                      type="text"
+                      value={scheduleSettings.mentorName || ''}
+                      onChange={(e) =>
+                        setScheduleSettings((prev) => ({ ...prev, mentorName: e.target.value }))
+                      }
+                      placeholder="e.g. M. S MANI"
+                      className="w-full px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-medium"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                      Submission Email
+                    </label>
+                    <input
+                      type="email"
+                      value={scheduleSettings.coordinatorEmail || ''}
+                      onChange={(e) =>
+                        setScheduleSettings((prev) => ({
+                          ...prev,
+                          coordinatorEmail: e.target.value,
+                        }))
+                      }
+                      placeholder="savneet.kaur@xmonks.com"
+                      className="w-full px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-medium"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                      Recording + Transcript Deadline
+                    </label>
+                    <input
+                      type="date"
+                      value={scheduleSettings.submissionDeadlineDate || ''}
+                      onChange={(e) =>
+                        setScheduleSettings((prev) => ({
+                          ...prev,
+                          submissionDeadlineDate: e.target.value,
+                        }))
+                      }
+                      className="w-full px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-medium"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                      Oral Assessment Date
+                    </label>
+                    <input
+                      type="date"
+                      value={scheduleSettings.oralAssessmentDate || ''}
+                      onChange={(e) =>
+                        setScheduleSettings((prev) => ({
+                          ...prev,
+                          oralAssessmentDate: e.target.value,
+                        }))
+                      }
+                      className="w-full px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-medium"
+                    />
+                  </div>
+                </div>
+
+                <div className="border border-slate-200 rounded-xl overflow-hidden">
+                  <div className="max-h-56 overflow-y-auto">
+                    <table className="w-full text-left text-xs">
+                      <thead className="bg-slate-50 border-b border-slate-200 text-[10px] font-bold uppercase text-slate-500">
+                        <tr>
+                          <th className="px-3 py-2">#</th>
+                          <th className="px-3 py-2">Session</th>
+                          <th className="px-3 py-2">Date</th>
+                          <th className="px-3 py-2">Day</th>
+                          <th className="px-3 py-2">Time (IST)</th>
+                          <th className="px-3 py-2">Format</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {(scheduleSettings.sessions || []).map((sess, sIdx) => (
+                          <tr key={sess.sessionNumber}>
+                            <td className="px-3 py-1.5 font-mono text-slate-500">
+                              {sess.sessionNumber}
+                            </td>
+                            <td className="px-3 py-1.5 font-semibold text-slate-800">
+                              {sess.sessionLabel}
+                            </td>
+                            <td className="px-3 py-1.5">
+                              <input
+                                type="date"
+                                value={sess.date}
+                                onChange={(e) => {
+                                  const nextDate = e.target.value;
+                                  setScheduleSettings((prev) => ({
+                                    ...prev,
+                                    sessions: (prev.sessions || []).map((s, idx) =>
+                                      idx === sIdx ? { ...s, date: nextDate } : s
+                                    ),
+                                  }));
+                                }}
+                                className="px-2 py-1 rounded-lg border border-slate-200 text-xs"
+                              />
+                            </td>
+                            <td className="px-3 py-1.5 text-slate-600">
+                              {getWeekdayName(sess.date)}
+                            </td>
+                            <td className="px-3 py-1.5">
+                              <input
+                                type="text"
+                                value={sess.timeRange}
+                                onChange={(e) => {
+                                  const nextTime = e.target.value;
+                                  setScheduleSettings((prev) => ({
+                                    ...prev,
+                                    sessions: (prev.sessions || []).map((s, idx) =>
+                                      idx === sIdx ? { ...s, timeRange: nextTime } : s
+                                    ),
+                                  }));
+                                }}
+                                className="w-40 px-2 py-1 rounded-lg border border-slate-200 text-xs"
+                              />
+                            </td>
+                            <td className="px-3 py-1.5 text-slate-600">
+                              {sess.kind === 'pairs'
+                                ? 'Coaching Pairs'
+                                : sess.topicLabel || sess.kind}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+
           {/* Group Sizing Config Bar */}
           <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
@@ -685,14 +876,49 @@ export default function MentoringSetupModal({
 
         {/* Footer */}
         <div className="px-6 py-4 border-t border-slate-100 bg-slate-50 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <button
-            type="button"
-            onClick={handleExportPairsCsv}
-            className="px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-100 text-xs font-semibold text-slate-700 inline-flex items-center justify-center gap-1.5 cursor-pointer"
-          >
-            <Download className="w-3.5 h-3.5 text-slate-500" />
-            Export Pairs CSV
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={handleExportPairsCsv}
+              className="px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-100 text-xs font-semibold text-slate-700 inline-flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5 text-slate-500" />
+              Export Pairs CSV
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                exportMentoringSchedulePdf({
+                  batchName,
+                  groups,
+                  schedule: scheduleSettings,
+                  onlyGroupIndex: groups.length > 1 ? safeGroupIdx : undefined,
+                })
+              }
+              className="px-3.5 py-2 rounded-xl border border-orange-300 bg-orange-50 hover:bg-orange-100 text-xs font-bold text-orange-900 inline-flex items-center justify-center gap-1.5 cursor-pointer shadow-2xs"
+            >
+              <FileText className="w-3.5 h-3.5 text-orange-600" />
+              {groups.length > 1
+                ? `Export ${activeGroup?.name || 'Group'} Schedule PDF`
+                : 'Export Schedule PDF'}
+            </button>
+            {groups.length > 1 && (
+              <button
+                type="button"
+                onClick={() =>
+                  exportMentoringSchedulePdf({
+                    batchName,
+                    groups,
+                    schedule: scheduleSettings,
+                  })
+                }
+                className="px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-100 text-xs font-semibold text-slate-700 inline-flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <FileText className="w-3.5 h-3.5 text-slate-500" />
+                All Groups PDF
+              </button>
+            )}
+          </div>
 
           <div className="flex items-center justify-end gap-2">
             <button
@@ -709,6 +935,7 @@ export default function MentoringSetupModal({
               onClick={() =>
                 onSave({
                   groups,
+                  schedule: scheduleSettings,
                   updatedAt: new Date().toISOString(),
                 })
               }

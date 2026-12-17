@@ -3412,6 +3412,11 @@ export default function JourneyView({ currentUser = 'admin', onNavigate, allowed
       {showMentoringSetupModal && selectedBatchMeta && selectedJourney && (
         <MentoringSetupModal
           batchName={selectedBatchMeta.name}
+          mentoringStartDate={
+            selectedTimer?.mentoringStartDate
+              ? `${selectedTimer.mentoringStartDate.getFullYear()}-${String(selectedTimer.mentoringStartDate.getMonth() + 1).padStart(2, '0')}-${String(selectedTimer.mentoringStartDate.getDate()).padStart(2, '0')}`
+              : undefined
+          }
           participants={selectedBatchParticipants}
           initialSetup={selectedJourney.mentoringSetup}
           isSaving={savingMentoringSetup}
