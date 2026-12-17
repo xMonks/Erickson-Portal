@@ -1837,57 +1837,60 @@ export default function JourneyView({ currentUser = 'admin', onNavigate, allowed
         )}
       </div>
 
-      {/* Main Layout: Batch Selector Left + Active Journey Map Workspace Right */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {/* Batch Roster Sidebar */}
-        <div className="lg:col-span-3 bg-white rounded-3xl border border-slate-200 shadow-sm p-5 space-y-4">
-          <div className="flex items-center justify-between gap-2">
-            <h3 className="text-base font-bold text-slate-900">Batches ({allBatches.length})</h3>
-            <button
-              type="button"
-              onClick={() => setShowAddBatchModal(true)}
-              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition-colors cursor-pointer"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              Add Batch
-            </button>
-          </div>
+      {/* Main Layout: Horizontal Batches Strip Above + Full-Width Active Journey Map Workspace Below */}
+      <div className="space-y-6">
+        {/* Horizontal Batch Roster Strip */}
+        <div className="bg-white rounded-3xl border border-slate-200 shadow-sm p-5 space-y-4">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+            <div className="flex items-center gap-3 flex-wrap">
+              <h3 className="text-base font-bold text-slate-900">Batches ({allBatches.length})</h3>
+              <div className="flex gap-1 p-1 rounded-xl bg-slate-100 border border-slate-200 text-xs font-semibold">
+                {([
+                  { id: 'all', label: 'All' },
+                  { id: 'upcoming', label: 'Upcoming' },
+                  { id: 'launched', label: 'Launched' },
+                ] as const).map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setBatchFilter(tab.id)}
+                    className={`py-1 px-2.5 rounded-lg transition-colors cursor-pointer ${
+                      batchFilter === tab.id
+                        ? 'bg-white text-slate-900 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+            </div>
 
-          <div className="relative">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={batchSearch}
-              onChange={(e) => setBatchSearch(e.target.value)}
-              placeholder="Search batch or date..."
-              className="w-full pl-9 pr-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
-            />
-          </div>
-
-          <div className="flex gap-1 p-1 rounded-xl bg-slate-100 border border-slate-200 text-xs font-semibold">
-            {([
-              { id: 'all', label: 'All' },
-              { id: 'upcoming', label: 'Upcoming' },
-              { id: 'launched', label: 'Launched' },
-            ] as const).map((tab) => (
+            <div className="flex items-center gap-2.5 flex-wrap sm:flex-nowrap">
+              <div className="relative flex-1 sm:w-64">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={batchSearch}
+                  onChange={(e) => setBatchSearch(e.target.value)}
+                  placeholder="Search batch or date..."
+                  className="w-full pl-9 pr-3 py-1.5 rounded-xl bg-slate-50 border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                />
+              </div>
               <button
-                key={tab.id}
                 type="button"
-                onClick={() => setBatchFilter(tab.id)}
-                className={`flex-1 py-1.5 px-2 rounded-lg transition-colors cursor-pointer ${
-                  batchFilter === tab.id
-                    ? 'bg-white text-slate-900 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
+                onClick={() => setShowAddBatchModal(true)}
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition-colors cursor-pointer shrink-0"
               >
-                {tab.label}
+                <Plus className="w-3.5 h-3.5" />
+                Add Batch
               </button>
-            ))}
+            </div>
           </div>
 
-          <div className="space-y-2.5 max-h-[620px] overflow-y-auto pr-0.5">
+          <div className="flex items-stretch gap-3 overflow-x-auto pb-2 custom-scrollbar">
             {filteredBatches.length === 0 ? (
-              <div className="py-10 text-center text-xs text-slate-400">
+              <div className="w-full py-6 text-center text-xs text-slate-400">
                 No batches match the current filter.
               </div>
             ) : (
@@ -1906,31 +1909,31 @@ export default function JourneyView({ currentUser = 'admin', onNavigate, allowed
                 const isSelected = batch.id === selectedBatchId;
 
                 let statusBadge = (
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 shrink-0">
                     Launched
                   </span>
                 );
                 if (timer.status === 'action_window' && !timer.commsDone) {
                   statusBadge = (
-                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-200">
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-200 shrink-0">
                       1-Wk Action Due
                     </span>
                   );
                 } else if (timer.status === 'action_window' && timer.commsDone) {
                   statusBadge = (
-                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-700 border border-emerald-200">
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-700 border border-emerald-200 shrink-0">
                       Ready · {timer.countdown?.days}d left
                     </span>
                   );
                 } else if (timer.status === 'upcoming_early') {
                   statusBadge = (
-                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200">
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200 shrink-0">
                       T-7d in {timer.countdown?.days}d
                     </span>
                   );
                 } else if (timer.status === 'started') {
                   statusBadge = (
-                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 shrink-0">
                       Launched
                     </span>
                   );
@@ -1941,25 +1944,25 @@ export default function JourneyView({ currentUser = 'admin', onNavigate, allowed
                     key={batch.id}
                     type="button"
                     onClick={() => setSelectedBatchId(batch.id)}
-                    className={`w-full text-left p-3.5 rounded-2xl border transition-all cursor-pointer space-y-2.5 ${
+                    className={`w-[235px] shrink-0 text-left p-3.5 rounded-2xl border transition-all cursor-pointer space-y-2.5 ${
                       isSelected
-                        ? 'bg-blue-50/70 border-blue-400 shadow-xs'
+                        ? 'bg-blue-50/75 border-blue-500 ring-2 ring-blue-500/15 shadow-xs'
                         : 'bg-white border-slate-200 hover:border-slate-300 hover:bg-slate-50/60'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-bold text-sm text-slate-900">{batch.name}</span>
+                      <span className="font-bold text-sm text-slate-900 truncate">{batch.name}</span>
                       {statusBadge}
                     </div>
 
-                    <div className="flex items-center justify-between text-xs text-slate-500">
+                    <div className="flex items-center justify-between gap-2 text-xs text-slate-500">
                       <span className="flex items-center gap-1 truncate">
                         <Calendar className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                         {journey.startDate
                           ? `${formatShortDate(timer.startDate)}${journey.endDate ? ` → ${formatShortDate(timer.endDate)}` : ''}`
                           : 'Set start date'}
                       </span>
-                      <span className="flex items-center gap-1 font-medium text-slate-600">
+                      <span className="flex items-center gap-1 font-medium text-slate-600 shrink-0">
                         <Users className="w-3.5 h-3.5 text-slate-400" />
                         {batch.participantCount}
                       </span>
@@ -1998,8 +2001,8 @@ export default function JourneyView({ currentUser = 'admin', onNavigate, allowed
           </div>
         </div>
 
-        {/* Selected Batch Detail & Horizontal Journey Maps */}
-        <div className="lg:col-span-9 min-w-0 space-y-6">
+        {/* Selected Batch Detail & Full-Width Journey Maps */}
+        <div className="min-w-0 space-y-6">
           {selectedBatchMeta && selectedJourney && selectedTimer ? (
             <>
               {/* Batch Header & Live Batch Timer */}
@@ -2230,30 +2233,7 @@ export default function JourneyView({ currentUser = 'admin', onNavigate, allowed
                     </p>
                   </div>
 
-                  {(selectedTimer.countdown || selectedTimer.endCountdown || (selectedTimer.isEnded && selectedTimer.mentoringCountdown)) ? (
-                    <div className="flex items-center gap-2 shrink-0 font-mono">
-                      {(() => {
-                        const activeCd =
-                          selectedTimer.countdown ||
-                          selectedTimer.endCountdown ||
-                          selectedTimer.mentoringCountdown!;
-                        return [
-                          { l: 'D', v: activeCd.days },
-                          { l: 'H', v: pad2(activeCd.hours) },
-                          { l: 'M', v: pad2(activeCd.minutes) },
-                          { l: 'S', v: pad2(activeCd.seconds) },
-                        ].map((box) => (
-                          <div
-                            key={box.l}
-                            className="px-3 py-1.5 rounded-xl bg-white border border-slate-200 text-center min-w-[52px] shadow-2xs"
-                          >
-                            <div className="text-base font-black text-slate-900 leading-tight">{box.v}</div>
-                            <div className="text-[10px] font-bold text-slate-400">{box.l}</div>
-                          </div>
-                        ));
-                      })()}
-                    </div>
-                  ) : onNavigate ? (
+                  {onNavigate && (
                     <div className="flex items-center gap-2 shrink-0">
                       {(!allowedViews || allowedViews.includes('participants')) && (
                         <button
@@ -2274,7 +2254,7 @@ export default function JourneyView({ currentUser = 'admin', onNavigate, allowed
                         </button>
                       )}
                     </div>
-                  ) : null}
+                  )}
                 </div>
               </div>
 
@@ -3078,7 +3058,7 @@ export default function JourneyView({ currentUser = 'admin', onNavigate, allowed
               <Sparkles className="w-8 h-8 text-slate-300 mx-auto" />
               <p className="text-sm font-semibold text-slate-700">Select or Add a Batch</p>
               <p className="text-xs text-slate-500">
-                Choose a batch on the left or click Add Batch to begin recording its Pre- &amp; Post-Engagement Journey.
+                Choose a batch above or click Add Batch to begin recording its Pre- &amp; Post-Engagement Journey.
               </p>
             </div>
           )}
