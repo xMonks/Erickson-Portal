@@ -323,7 +323,7 @@ export default function ParticipantsView({ currentUser = 'admin' }: Participants
   const [bulkEditForm, setBulkEditForm] = useState<Partial<Participant>>({});
 
   const isAdmin = currentUser === 'admin' || currentUser === 'marketing@xmonks.com';
-  const isGlobalUser = isAdmin || currentUser === 'Sheena' || currentUser === 'sheena' || currentUser === 'Vikram';
+  const isGlobalUser = isAdmin || currentUser === 'Sheena' || currentUser === 'sheena' || currentUser === 'savneet' || currentUser === 'Vikram';
 
   // Import Config State
   const [pendingImportFile, setPendingImportFile] = useState<File | null>(null);

@@ -130,8 +130,8 @@ export function usePortalNotifications(params: {
     setLastSeenMs(Number.isFinite(saved) ? saved : 0);
   }, [storageKey]);
 
-  const isAdmin = currentUser === 'admin' || currentUser === 'marketing@xmonks.com';
-  const isGlobalUser = isAdmin || currentUser === 'Sheena' || currentUser === 'Vikram' || currentUser === 'sheena';
+  const isAdmin = currentUser === 'admin' || currentUser === 'marketing@xMonks.com';
+  const isGlobalUser = isAdmin || currentUser === 'Sheena' || currentUser === 'Vikram' || currentUser === 'sheena' || currentUser === 'savneet';
 
   useEffect(() => {
     if (!enabled) return;

@@ -98,7 +98,9 @@ export default function App() {
   };
 
   const allowedViews: PortalView[] | undefined =
-    currentUser === 'sheena' ? ['participants', 'journey', 'mentoring'] : undefined;
+    currentUser === 'sheena' || currentUser === 'savneet'
+      ? ['participants', 'journey', 'mentoring']
+      : undefined;
 
   useEffect(() => {
     if (!isLoggedIn || !allowedViews) return;
@@ -266,13 +268,16 @@ export default function App() {
       'Preeti': 'iteerP',
       'Sheena': 'frm@xmonks.com',
       'sheena': 'Sheena@123',
+      'savneet': 'savneet@123',
       'Vikram': 'markiV'
     };
 
     if (creds[username] && creds[username] === password) {
       setIsLoggedIn(true);
       setCurrentUser(username);
-      setCurrentView(username === 'sheena' ? 'participants' : 'dashboard');
+      setCurrentView(
+        username === 'sheena' || username === 'savneet' ? 'participants' : 'dashboard'
+      );
       localStorage.setItem("isLoggedIn", "true");
       localStorage.setItem("currentUser", username);
       setLoginError("");
