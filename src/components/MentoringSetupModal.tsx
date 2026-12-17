@@ -51,11 +51,21 @@ export interface MentoringGroup {
   pairs: MentoringPairRow[];
 }
 
+export type MentoringAttendanceStatus = 'present' | 'absent' | 'excused' | 'unmarked';
+
+export interface MentoringAttendanceState {
+  records: Record<string, Record<string, MentoringAttendanceStatus>>;
+  notes?: Record<string, string>;
+  updatedAt?: string;
+  updatedBy?: string;
+}
+
 export interface MentoringCohortSetup {
   groups: MentoringGroup[];
   excludedMemberIds?: string[];
   includedMembers?: MentoringMemberRef[];
   schedule?: MentoringScheduleSettings;
+  attendance?: MentoringAttendanceState;
   updatedAt?: string;
   updatedBy?: string;
 }
@@ -1332,6 +1342,7 @@ export default function MentoringSetupModal({
                   excludedMemberIds,
                   includedMembers,
                   schedule: scheduleSettings,
+                  ...(initialSetup?.attendance ? { attendance: initialSetup.attendance } : {}),
                   updatedAt: new Date().toISOString(),
                 })
               }

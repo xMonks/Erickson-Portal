@@ -37,7 +37,11 @@ import { PortalView } from './Sidebar';
 import { logActivity } from '../utils/activityLogger';
 import { BorderBeam } from '@/components/ui/border-beam';
 import { ShimmerButton } from '@/components/ui/shimmer-button';
-import MentoringSetupModal, { MentoringCohortSetup } from './MentoringSetupModal';
+import MentoringSetupModal, {
+  MentoringAttendanceState,
+  MentoringCohortSetup,
+} from './MentoringSetupModal';
+import MentoringAttendanceModal from './MentoringAttendanceModal';
 import JourneyMapCanvas, { DispatchLaunchTarget, MapMilestoneNode } from './JourneyMapCanvas';
 import { ALL_BUILTIN_TEMPLATES, buildResourceTemplateHtml } from './ResourcesView';
 import {
@@ -363,9 +367,11 @@ export default function JourneyView({ currentUser = 'admin', onNavigate, allowed
   const [newMentoringTitle, setNewMentoringTitle] = useState('');
   const [savingChecklistKey, setSavingChecklistKey] = useState<string | null>(null);
 
-  // Mentoring Cohort Setup Modal & Stage Filter
+  // Mentoring Cohort Setup Modal, Attendance Modal & Stage Filter
   const [showMentoringSetupModal, setShowMentoringSetupModal] = useState(false);
   const [savingMentoringSetup, setSavingMentoringSetup] = useState(false);
+  const [showMentoringAttendanceModal, setShowMentoringAttendanceModal] = useState(false);
+  const [savingMentoringAttendance, setSavingMentoringAttendance] = useState(false);
   const [mentoringStageFilter, setMentoringStageFilter] = useState<
     'all' | MentoringStageGroup
   >('all');
@@ -1232,6 +1238,66 @@ export default function JourneyView({ currentUser = 'admin', onNavigate, allowed
       alert('Failed to save mentoring cohort setup.');
     } finally {
       setSavingMentoringSetup(false);
+    }
+  };
+
+  const handleSaveMentoringAttendance = async (attendance: MentoringAttendanceState) => {
+    if (!selectedBatchMeta) return;
+    setSavingMentoringAttendance(true);
+    try {
+      let totalPresent = 0;
+      let totalMarked = 0;
+      Object.values(attendance.records || {}).forEach((row) => {
+        Object.values(row || {}).forEach((st) => {
+          if (st && st !== 'unmarked') {
+            totalMarked++;
+            if (st === 'present') totalPresent++;
+          }
+        });
+      });
+      const ratePct = totalMarked > 0 ? Math.round((totalPresent / totalMarked) * 100) : 0;
+      const summaryNote = `Mentoring attendance saved: ${totalPresent}/${totalMarked} present (${ratePct}%) on ${new Date().toLocaleDateString()}`;
+
+      await mutateBatchJourney(selectedBatchMeta, (record) => {
+        const existingSetup: MentoringCohortSetup = record.mentoringSetup || {
+          groups: [],
+        };
+        return {
+          ...record,
+          mentoringSetup: {
+            ...existingSetup,
+            attendance: {
+              ...attendance,
+              updatedAt: new Date().toISOString(),
+              updatedBy: currentUser,
+            },
+          },
+          mentoringChecklist: record.mentoringChecklist.map((item) =>
+            item.id === 'mentoring_participant_sheet'
+              ? {
+                  ...item,
+                  notes: summaryNote,
+                }
+              : item
+          ),
+        };
+      });
+
+      void logActivity({
+        actor: currentUser,
+        area: 'journey',
+        action: 'Updated mentoring attendance',
+        summary: `Recorded mentoring attendance for ${selectedBatchMeta.name}: ${totalPresent}/${totalMarked} present (${ratePct}%)`,
+        targetId: selectedBatchMeta.id,
+        targetLabel: selectedBatchMeta.name,
+        details: { present: totalPresent, marked: totalMarked, ratePct },
+      });
+      setShowMentoringAttendanceModal(false);
+    } catch (err) {
+      console.error('Error saving mentoring attendance:', err);
+      alert('Failed to save mentoring attendance.');
+    } finally {
+      setSavingMentoringAttendance(false);
     }
   };
 
@@ -2188,6 +2254,14 @@ export default function JourneyView({ currentUser = 'admin', onNavigate, allowed
                       <CalendarPlus className="w-3.5 h-3.5" />
                       Send Calendar Invites ({selectedBatchParticipants.length})
                     </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowMentoringAttendanceModal(true)}
+                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold shadow-xs transition-colors cursor-pointer"
+                    >
+                      <ClipboardCheck className="w-3.5 h-3.5 text-emerald-300" />
+                      Mentoring Attendance
+                    </button>
                   </div>
                 </div>
 
@@ -2367,6 +2441,7 @@ export default function JourneyView({ currentUser = 'admin', onNavigate, allowed
                   onAddCustomStep={addCustomChecklistItemDirect}
                   onOpenDispatch={openDispatchModal}
                   onOpenMentoringSetup={() => setShowMentoringSetupModal(true)}
+                  onOpenMentoringAttendance={() => setShowMentoringAttendanceModal(true)}
                   onNavigate={onNavigate}
                   mentoringFormUrl={MENTORING_GOOGLE_FORM_URL}
                 />
@@ -2446,16 +2521,26 @@ export default function JourneyView({ currentUser = 'admin', onNavigate, allowed
                           {/* Compact Add Step Inline */}
                           <div className="flex items-center gap-2 flex-wrap w-full sm:w-auto">
                             {isMentoring && (
-                              <button
-                                type="button"
-                                onClick={() => setShowMentoringSetupModal(true)}
-                                className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold flex items-center gap-1.5 shrink-0 cursor-pointer shadow-2xs"
-                              >
-                                <Users className="w-3.5 h-3.5" />
-                                {selectedJourney.mentoringSetup?.groups?.length
-                                  ? `Edit Pairs (${selectedJourney.mentoringSetup.groups.length} Grp)`
-                                  : 'Setup Groups & Pairs'}
-                              </button>
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => setShowMentoringSetupModal(true)}
+                                  className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold flex items-center gap-1.5 shrink-0 cursor-pointer shadow-2xs"
+                                >
+                                  <Users className="w-3.5 h-3.5" />
+                                  {selectedJourney.mentoringSetup?.groups?.length
+                                    ? `Edit Pairs (${selectedJourney.mentoringSetup.groups.length} Grp)`
+                                    : 'Setup Groups & Pairs'}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setShowMentoringAttendanceModal(true)}
+                                  className="px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold flex items-center gap-1.5 shrink-0 cursor-pointer shadow-2xs"
+                                >
+                                  <ClipboardCheck className="w-3.5 h-3.5 text-emerald-300" />
+                                  Attendance
+                                </button>
+                              </>
                             )}
                             <form
                               onSubmit={(e) => {
@@ -2829,6 +2914,17 @@ export default function JourneyView({ currentUser = 'admin', onNavigate, allowed
                                                   Open Participants
                                                 </button>
                                               )}
+                                            {(item.id === 'mentoring_participant_sheet' ||
+                                              item.id === 'mentoring_practice_hours') && (
+                                              <button
+                                                type="button"
+                                                onClick={() => setShowMentoringAttendanceModal(true)}
+                                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-bold cursor-pointer"
+                                              >
+                                                <ClipboardCheck className="w-3 h-3 text-emerald-300" />
+                                                Attendance
+                                              </button>
+                                            )}
                                             {emailAction && (
                                               <button
                                                 type="button"
@@ -3508,6 +3604,27 @@ export default function JourneyView({ currentUser = 'admin', onNavigate, allowed
           isSaving={savingMentoringSetup}
           onClose={() => setShowMentoringSetupModal(false)}
           onSave={handleSaveMentoringSetup}
+        />
+      )}
+
+      {/* Mentoring Attendance Modal */}
+      {showMentoringAttendanceModal && selectedBatchMeta && selectedJourney && (
+        <MentoringAttendanceModal
+          batchName={selectedBatchMeta.name}
+          mentoringStartDate={
+            selectedTimer?.mentoringStartDate
+              ? `${selectedTimer.mentoringStartDate.getFullYear()}-${String(selectedTimer.mentoringStartDate.getMonth() + 1).padStart(2, '0')}-${String(selectedTimer.mentoringStartDate.getDate()).padStart(2, '0')}`
+              : undefined
+          }
+          participants={selectedBatchParticipants}
+          mentoringSetup={selectedJourney.mentoringSetup}
+          isSaving={savingMentoringAttendance}
+          onClose={() => setShowMentoringAttendanceModal(false)}
+          onOpenCohortSetup={() => {
+            setShowMentoringAttendanceModal(false);
+            setShowMentoringSetupModal(true);
+          }}
+          onSave={handleSaveMentoringAttendance}
         />
       )}
 

@@ -10,6 +10,7 @@ import {
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  ClipboardCheck,
   ExternalLink,
   Gift,
   Loader2,
@@ -81,6 +82,7 @@ interface JourneyMapCanvasProps {
   onAddCustomStep: (phase: JourneyPhase, title: string) => Promise<void>;
   onOpenDispatch: (target: DispatchLaunchTarget) => void;
   onOpenMentoringSetup: () => void;
+  onOpenMentoringAttendance?: () => void;
   onNavigate?: (view: PortalView) => void;
   mentoringFormUrl: string;
 }
@@ -121,6 +123,7 @@ export default function JourneyMapCanvas({
   onAddCustomStep,
   onOpenDispatch,
   onOpenMentoringSetup,
+  onOpenMentoringAttendance,
   onNavigate,
   mentoringFormUrl,
 }: JourneyMapCanvasProps) {
@@ -1041,6 +1044,20 @@ export default function JourneyMapCanvas({
                   Setup Mentoring Cohorts
                 </button>
               )}
+
+              {onOpenMentoringAttendance &&
+                (selectedNode.item.id === 'mentoring_participant_sheet' ||
+                  selectedNode.item.id === 'mentoring_practice_hours' ||
+                  selectedNode.item.actionType === 'mentoring_setup') && (
+                  <button
+                    type="button"
+                    onClick={onOpenMentoringAttendance}
+                    className="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <ClipboardCheck className="w-3.5 h-3.5 text-emerald-300" />
+                    Mentoring Attendance
+                  </button>
+                )}
 
               {selectedNode.item.actionType === 'resources' &&
                 onNavigate &&
