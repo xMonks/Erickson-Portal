@@ -1580,102 +1580,151 @@ export default function JourneyView({ currentUser = 'admin', onNavigate, allowed
     setDispatchProgress({ current: 0, total: recipients.length });
 
     const results: Array<{ name: string; email: string; status: 'Success' | 'Failed'; error?: string }> = [];
-    for (let i = 0; i < recipients.length; i++) {
-      const p = recipients[i];
-      const fullName = `${p.firstName || ''} ${p.lastName || ''}`.trim() || p.email;
-      setDispatchProgress({ current: i + 1, total: recipients.length });
+    const isServerBulkTemplateEmail =
+      (dispatchMode === 'welcome_email' ||
+        dispatchMode === 'mentoring_email' ||
+        dispatchMode === 'resource_email') &&
+      selectedEmailTemplateId !== '__legacy_welcome__';
+
+    if (isServerBulkTemplateEmail) {
+      const bulkEmails = recipients.map((p) => {
+        const fullName = `${p.firstName || ''} ${p.lastName || ''}`.trim() || p.email;
+        const firstName = p.firstName || fullName;
+        const vars = buildBatchEmailVars(firstName, fullName);
+        const html = selectedDispatchTemplate
+          ? buildResourceTemplateHtml(firstName, selectedDispatchTemplate, vars, [], calendarLinks)
+          : buildMentoringEmailHtml(
+              selectedBatchMeta.name,
+              selectedTimer?.mentoringStartDate ? formatShortDate(selectedTimer.mentoringStartDate) : undefined
+            );
+        const subject = renderTemplateSubject(
+          mentoringSubject.trim() ||
+            selectedDispatchTemplate?.subject ||
+            `${
+              dispatchMode === 'welcome_email'
+                ? 'Welcome'
+                : dispatchMode === 'mentoring_email'
+                ? 'Mentoring Journey Communication'
+                : dispatchTarget?.itemTitle || 'Resource Communication'
+            } — ${selectedBatchMeta.name}`,
+          vars
+        );
+        return {
+          to: p.email,
+          name: fullName,
+          batch: selectedBatchMeta.name,
+          subject,
+          html,
+        };
+      });
+
+      const jobId = `jrn_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+      const unsubJob = onSnapshot(doc(db, 'settings', 'bulkEmailJobs'), (snap) => {
+        const job = snap.exists() ? snap.data()?.jobs?.[jobId] : undefined;
+        if (!job) return;
+        setDispatchProgress({
+          current: Math.min(recipients.length, Number(job.processed || 0)),
+          total: recipients.length,
+        });
+      });
+
       try {
-        if (dispatchMode === 'welcome_email' && selectedEmailTemplateId === '__legacy_welcome__') {
-          const res = await fetch('/api/send-email', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              clientName: fullName,
-              clientEmail: p.email,
-              isTest: false,
-              ccEmail: mentoringCc.trim() || '',
-              senderId: dispatchSender,
-              courseDatesPart1: calendarLinks?.courseDatesPart1,
-              courseDatesPart2: calendarLinks?.courseDatesPart2,
-              courseTimings: calendarLinks?.courseTimings,
-              courseTimingNote: calendarLinks?.courseTimingNote,
-              batchStartDate: selectedJourney.startDate || calendarLinks?.batchStartDate,
-              zoomLink: calendarLinks?.zoomLink,
-              zoomMeetingId: calendarLinks?.zoomMeetingId,
-              zoomPasscode: calendarLinks?.zoomPasscode,
-              zoomButtonLabel: calendarLinks?.zoomButtonLabel,
-            }),
+        const res = await fetch('/api/email/bulk-send', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            jobId,
+            senderId: dispatchSender,
+            cc: mentoringCc.trim() || undefined,
+            sharedAttachments: mentoringAttachments.length > 0 ? mentoringAttachments : undefined,
+            emails: bulkEmails,
+            label: `${selectedBatchMeta.name} · ${
+              selectedDispatchTemplate?.name || dispatchTarget?.itemTitle || dispatchMode
+            }`,
+            actor: currentUser,
+            area: 'journey',
+          }),
+        });
+        const data = await res.json().catch(() => ({}));
+        const job = data?.job;
+        if (job && Array.isArray(job.results)) {
+          job.results.forEach((r: any) => {
+            results.push({
+              name: r.name,
+              email: r.email,
+              status: r.status === 'delivered' ? 'Success' : 'Failed',
+              error: r.error,
+            });
           });
-          const data = await res.json();
-          if (res.ok) {
-            results.push({ name: fullName, email: p.email, status: 'Success' });
-          } else {
-            results.push({ name: fullName, email: p.email, status: 'Failed', error: data.error || 'Failed to send' });
-          }
-        } else if (
-          dispatchMode === 'welcome_email' ||
-          dispatchMode === 'mentoring_email' ||
-          dispatchMode === 'resource_email'
-        ) {
-          const firstName = p.firstName || fullName;
-          const vars = buildBatchEmailVars(firstName, fullName);
-          const html = selectedDispatchTemplate
-            ? buildResourceTemplateHtml(firstName, selectedDispatchTemplate, vars, [], calendarLinks)
-            : buildMentoringEmailHtml(
-                selectedBatchMeta.name,
-                selectedTimer?.mentoringStartDate ? formatShortDate(selectedTimer.mentoringStartDate) : undefined
-              );
-          const subject = renderTemplateSubject(
-            mentoringSubject.trim() ||
-              selectedDispatchTemplate?.subject ||
-              `${
-                dispatchMode === 'welcome_email'
-                  ? 'Welcome'
-                  : dispatchMode === 'mentoring_email'
-                  ? 'Mentoring Journey Communication'
-                  : dispatchTarget?.itemTitle || 'Resource Communication'
-              } — ${selectedBatchMeta.name}`,
-            vars
-          );
-          const res = await fetch('/api/send-generic-email', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              to: p.email,
-              cc: mentoringCc.trim() || undefined,
-              subject,
-              html,
-              senderId: dispatchSender,
-              attachments: mentoringAttachments,
-            }),
-          });
-          const data = await res.json();
-          if (res.ok) {
-            results.push({ name: fullName, email: p.email, status: 'Success' });
-          } else {
-            results.push({ name: fullName, email: p.email, status: 'Failed', error: data.error || 'Failed to send' });
-          }
         } else {
-          const res = await fetch('/api/add-to-calendar', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              email: p.email,
-              eventId: tmeid,
-              calendarId: tmsrc || undefined,
-            }),
-          });
-          const data = await res.json();
-          if (res.ok) {
-            results.push({ name: fullName, email: p.email, status: 'Success' });
-          } else {
-            results.push({ name: fullName, email: p.email, status: 'Failed', error: data.error || 'Failed to sync' });
-          }
+          const errMsg = data?.error || 'Server bulk dispatch failed';
+          bulkEmails.forEach((b) =>
+            results.push({ name: b.name, email: b.to, status: 'Failed', error: errMsg })
+          );
         }
       } catch (err: any) {
-        results.push({ name: fullName, email: p.email, status: 'Failed', error: err.message || 'Network error' });
+        const errMsg = err?.message || 'Network error';
+        bulkEmails.forEach((b) =>
+          results.push({ name: b.name, email: b.to, status: 'Failed', error: errMsg })
+        );
+      } finally {
+        unsubJob();
       }
-      await new Promise((r) => setTimeout(r, 250));
+    } else {
+      for (let i = 0; i < recipients.length; i++) {
+        const p = recipients[i];
+        const fullName = `${p.firstName || ''} ${p.lastName || ''}`.trim() || p.email;
+        setDispatchProgress({ current: i + 1, total: recipients.length });
+        try {
+          if (dispatchMode === 'welcome_email' && selectedEmailTemplateId === '__legacy_welcome__') {
+            const res = await fetch('/api/send-email', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                clientName: fullName,
+                clientEmail: p.email,
+                isTest: false,
+                ccEmail: mentoringCc.trim() || '',
+                senderId: dispatchSender,
+                courseDatesPart1: calendarLinks?.courseDatesPart1,
+                courseDatesPart2: calendarLinks?.courseDatesPart2,
+                courseTimings: calendarLinks?.courseTimings,
+                courseTimingNote: calendarLinks?.courseTimingNote,
+                batchStartDate: selectedJourney.startDate || calendarLinks?.batchStartDate,
+                zoomLink: calendarLinks?.zoomLink,
+                zoomMeetingId: calendarLinks?.zoomMeetingId,
+                zoomPasscode: calendarLinks?.zoomPasscode,
+                zoomButtonLabel: calendarLinks?.zoomButtonLabel,
+              }),
+            });
+            const data = await res.json();
+            if (res.ok) {
+              results.push({ name: fullName, email: p.email, status: 'Success' });
+            } else {
+              results.push({ name: fullName, email: p.email, status: 'Failed', error: data.error || 'Failed to send' });
+            }
+          } else {
+            const res = await fetch('/api/add-to-calendar', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                email: p.email,
+                eventId: tmeid,
+                calendarId: tmsrc || undefined,
+              }),
+            });
+            const data = await res.json();
+            if (res.ok) {
+              results.push({ name: fullName, email: p.email, status: 'Success' });
+            } else {
+              results.push({ name: fullName, email: p.email, status: 'Failed', error: data.error || 'Failed to sync' });
+            }
+          }
+        } catch (err: any) {
+          results.push({ name: fullName, email: p.email, status: 'Failed', error: err.message || 'Network error' });
+        }
+        await new Promise((r) => setTimeout(r, 250));
+      }
     }
 
     setDispatchReport(results);

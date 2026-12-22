@@ -1958,6 +1958,13 @@ export default function ResourcesView({
     let fatalAuthError = false;
     let lastError = '';
     const reportRecipients: DispatchRecipientResult[] = [];
+    const bulkEmails: Array<{
+      to: string;
+      name: string;
+      batch?: string;
+      subject: string;
+      html: string;
+    }> = [];
 
     for (let i = 0; i < targets.length; i++) {
       const participant = targets[i];
@@ -1983,144 +1990,129 @@ export default function ResourcesView({
         continue;
       }
 
-      setSendProgress({
-        current: i + 1,
-        total: targets.length,
-        email: participant.email
-      });
+      const vars: EmailTemplateVariables = {
+        firstName: participant.firstName || participantFullName,
+        fullName: participantFullName,
+        batchName: participant.batchNumber ? `Batch ${participant.batchNumber}` : 'TASC Cohort',
+        batchStartDate: settings?.batchStartDate || undefined,
+        zoomLink: settings?.zoomLink || undefined,
+        zoomMeetingId: settings?.zoomMeetingId || undefined,
+        zoomPasscode: settings?.zoomPasscode || undefined,
+      };
+      const html = buildResourceTemplateHtml(
+        participant.firstName || participantFullName,
+        selectedTemplate,
+        vars,
+        latestVideos,
+        settings
+      );
+      const subject = renderTemplateSubject(selectedTemplate.subject, vars);
 
-      addLog({
-        type: 'sending',
-        participantName: participantFullName,
-        email: participant.email,
+      bulkEmails.push({
+        to: participant.email,
+        name: participantFullName,
         batch: participant.batchNumber,
-        message: `⏳ [${i + 1}/${targets.length}] Dispatching to ${participantFullName} <${participant.email}>...`
+        subject,
+        html,
+      });
+    }
+
+    if (bulkEmails.length > 0) {
+      const jobId = `res_${Date.now()}_${sessionId}`;
+      setSendProgress({
+        current: 0,
+        total: bulkEmails.length,
+        email: bulkEmails[0].to,
+      });
+      addLog({
+        type: 'info',
+        message: `📡 [SERVER QUEUE] Handed off ${bulkEmails.length} email(s) to server job ${jobId} (safe to switch tabs)...`
       });
 
-      const t0 = Date.now();
+      const unsubJob = onSnapshot(doc(db, 'settings', 'bulkEmailJobs'), (snap) => {
+        const job = snap.exists() ? snap.data()?.jobs?.[jobId] : undefined;
+        if (!job) return;
+        setSendProgress({
+          current: Math.min(bulkEmails.length, Number(job.processed || 0)),
+          total: bulkEmails.length,
+          email: job.currentEmail || bulkEmails[Math.max(0, Number(job.processed || 1) - 1)]?.to || '',
+        });
+      });
+
       try {
-        const vars: EmailTemplateVariables = {
-          firstName: participant.firstName || participantFullName,
-          fullName: participantFullName,
-          batchName: participant.batchNumber ? `Batch ${participant.batchNumber}` : 'TASC Cohort',
-          batchStartDate: settings?.batchStartDate || undefined,
-          zoomLink: settings?.zoomLink || undefined,
-          zoomMeetingId: settings?.zoomMeetingId || undefined,
-          zoomPasscode: settings?.zoomPasscode || undefined,
-        };
-        const html = buildResourceTemplateHtml(
-          participant.firstName || participantFullName,
-          selectedTemplate,
-          vars,
-          latestVideos,
-          settings
-        );
-        const subject = renderTemplateSubject(selectedTemplate.subject, vars);
-        const response = await fetch('/api/send-generic-email', {
+        const res = await fetch('/api/email/bulk-send', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            to: participant.email,
-            subject,
-            html,
-            senderId: selectedSender
-          })
+            jobId,
+            senderId: selectedSender,
+            emails: bulkEmails,
+            label: selectedTemplate.name,
+            actor: currentUser,
+            area: 'resources',
+          }),
         });
+        const data = await res.json().catch(() => ({}));
+        const job = data?.job;
 
-        const latency = Date.now() - t0;
-        const data = await response.json().catch(() => ({}));
-
-        if (response.ok) {
-          successCount++;
-          addLog({
-            type: 'success',
-            participantName: participantFullName,
-            email: participant.email,
-            batch: participant.batchNumber,
-            latencyMs: latency,
-            message: `✅ [${i + 1}/${targets.length}] DELIVERED to ${participant.email} in ${latency}ms`
-          });
-          reportRecipients.push({
-            name: participantFullName,
-            email: participant.email,
-            batch: participant.batchNumber,
-            status: 'delivered',
-            latencyMs: latency
+        if (job && Array.isArray(job.results)) {
+          successCount = Number(job.delivered || 0);
+          failCount = Number(job.failed || 0);
+          fatalAuthError = job.status === 'halted_auth_error';
+          lastError = job.lastError || data?.error || '';
+          job.results.forEach((r: any, idx: number) => {
+            reportRecipients.push({
+              name: r.name,
+              email: r.email,
+              batch: r.batch,
+              status: r.status === 'delivered' ? 'delivered' : 'failed',
+              error: r.error,
+              latencyMs: r.latencyMs,
+            });
+            addLog({
+              type: r.status === 'delivered' ? 'success' : 'error',
+              participantName: r.name,
+              email: r.email,
+              batch: r.batch,
+              latencyMs: r.latencyMs,
+              errorReason: r.error,
+              message:
+                r.status === 'delivered'
+                  ? `✅ [${idx + 1}/${bulkEmails.length}] DELIVERED to ${r.email} in ${r.latencyMs}ms${r.deliveredVia ? ` (${r.deliveredVia})` : ''}`
+                  : `❌ [${idx + 1}/${bulkEmails.length}] FAILED for ${r.email} — ${r.error || 'Error'}`,
+            });
           });
         } else {
-          failCount++;
-          lastError = data.error || 'Server error';
-          addLog({
-            type: 'error',
-            participantName: participantFullName,
-            email: participant.email,
-            batch: participant.batchNumber,
-            latencyMs: latency,
-            errorReason: lastError,
-            message: `❌ [${i + 1}/${targets.length}] FAILED for ${participant.email} (${latency}ms) — ${lastError}`
-          });
-          reportRecipients.push({
-            name: participantFullName,
-            email: participant.email,
-            batch: participant.batchNumber,
-            status: 'failed',
-            error: lastError,
-            latencyMs: latency
-          });
-
-          // If Gmail SMTP rejected credentials, halt immediately - do NOT fake progress for 20+ more participants
-          if (
-            data.code === 'EAUTH' || 
-            response.status === 401 ||
-            (data.error && (data.error.includes('535') || data.error.includes('Authentication Failed') || data.error.includes('not configured')))
-          ) {
-            fatalAuthError = true;
-            addLog({
-              type: 'error',
-              message: `🛑 [HALTED] Gmail SMTP Authentication Failed (535 Bad Credentials). Google rejected the app password. Aborting remaining ${targets.length - (i + 1)} delivery attempts.`
+          const errMsg = data?.error || 'Server bulk dispatch failed';
+          lastError = errMsg;
+          failCount = bulkEmails.length;
+          fatalAuthError = res.status === 401 || errMsg.includes('535');
+          bulkEmails.forEach((item) => {
+            reportRecipients.push({
+              name: item.name,
+              email: item.to,
+              batch: item.batch,
+              status: 'failed',
+              error: errMsg,
             });
-
-            // Mark remaining targets as failed due to auth cancellation
-            for (let j = i + 1; j < targets.length; j++) {
-              const rem = targets[j];
-              const remName = `${rem.firstName || ''} ${rem.lastName || ''}`.trim() || 'Participant';
-              failCount++;
-              reportRecipients.push({
-                name: remName,
-                email: rem.email || 'N/A',
-                batch: rem.batchNumber,
-                status: 'failed',
-                error: 'Cancelled: Gmail SMTP Authentication Failed (535 Bad Credentials)'
-              });
-            }
-            break;
-          }
+          });
         }
       } catch (err: any) {
-        const latency = Date.now() - t0;
-        failCount++;
-        const errMsg = err.message || 'Network error';
-        if (!lastError) lastError = errMsg;
-        addLog({
-          type: 'error',
-          participantName: participantFullName,
-          email: participant.email,
-          batch: participant.batchNumber,
-          latencyMs: latency,
-          errorReason: errMsg,
-          message: `❌ [${i + 1}/${targets.length}] NETWORK ERROR for ${participant.email}: ${errMsg}`
+        const errMsg = err?.message || 'Network error starting server bulk dispatch';
+        lastError = errMsg;
+        failCount = bulkEmails.length;
+        bulkEmails.forEach((item) => {
+          reportRecipients.push({
+            name: item.name,
+            email: item.to,
+            batch: item.batch,
+            status: 'failed',
+            error: errMsg,
+          });
         });
-        reportRecipients.push({
-          name: participantFullName,
-          email: participant.email,
-          batch: participant.batchNumber,
-          status: 'failed',
-          error: errMsg,
-          latencyMs: latency
-        });
+      } finally {
+        unsubJob();
       }
-      // Small pacing delay
-      await new Promise(r => setTimeout(r, 150));
     }
 
     const endTimeMs = Date.now();

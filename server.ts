@@ -10,6 +10,14 @@ import { readFileSync } from "fs";
 import { initializeApp } from "firebase/app";
 import { getFirestore, collection, getDocs, doc, getDoc, setDoc } from "firebase/firestore";
 import { registerJourneyReminderService } from "./src/shared/journeyReminderService";
+import {
+  getEmailSendersConfig as getSharedEmailSendersConfig,
+  getTransporterForSender as getSharedTransporterForSender,
+  invalidateEmailConfigCache,
+  isGmailAuthError,
+  sendMailWithFallback,
+} from "./src/shared/emailTransport";
+import { registerBulkEmailRoutes } from "./src/shared/bulkEmailService";
 
 const currentFilename =
   typeof __filename !== "undefined"
@@ -35,100 +43,9 @@ async function startServer() {
     console.error("Failed to initialize server-side Firebase connection:", err);
   }
 
-  // Dynamic Gmail Transporter Manager with Firestore settings/emailConfig override
-  interface SenderInfo {
-    user: string;
-    pass: string;
-    name: string;
-    title: string;
-  }
-
-  let cachedEmailConfig: {
-    sender1: SenderInfo;
-    sender2: SenderInfo;
-    lastFetched: number;
-  } | null = null;
-
-  async function getEmailSendersConfig(): Promise<{ sender1: SenderInfo; sender2: SenderInfo }> {
-    if (cachedEmailConfig && (Date.now() - cachedEmailConfig.lastFetched < 15000)) {
-      return cachedEmailConfig;
-    }
-
-    let s1User = (process.env.GMAIL_USER || "marketing@xmonks.com").trim();
-    let s1Pass = (process.env.GMAIL_APP_PASSWORD || "").trim();
-    let s1Name = "Gaurav Arora";
-    let s1Title = "Inspirer";
-
-    let s2User = (process.env.SENDER2_USER || "saurav@erickson.co.in").trim();
-    if (!s2User.includes("@")) s2User = "saurav@erickson.co.in";
-    let s2Pass = (process.env.SENDER2_APP_PASSWORD || "").trim();
-    let s2Name = "Saurav Tiwari";
-    let s2Title = "Erickson Coaching India";
-
-    if (fbDb) {
-      try {
-        const docRef = doc(fbDb, "settings", "emailConfig");
-        const docSnap = await getDoc(docRef);
-        if (docSnap.exists()) {
-          const d = docSnap.data();
-          if (d.sender1User && typeof d.sender1User === "string") s1User = d.sender1User.trim();
-          if (d.sender1Password && typeof d.sender1Password === "string") s1Pass = d.sender1Password.trim().replace(/\s+/g, "");
-          if (d.sender1Name && typeof d.sender1Name === "string") s1Name = d.sender1Name.trim();
-          if (d.sender1Title && typeof d.sender1Title === "string") s1Title = d.sender1Title.trim();
-
-          if (d.sender2User && typeof d.sender2User === "string") s2User = d.sender2User.trim();
-          if (d.sender2Password && typeof d.sender2Password === "string") s2Pass = d.sender2Password.trim().replace(/\s+/g, "");
-          if (d.sender2Name && typeof d.sender2Name === "string") s2Name = d.sender2Name.trim();
-          if (d.sender2Title && typeof d.sender2Title === "string") s2Title = d.sender2Title.trim();
-        }
-      } catch (e) {
-        console.warn("Could not read settings/emailConfig:", e);
-      }
-    }
-
-    cachedEmailConfig = {
-      sender1: { user: s1User, pass: s1Pass.replace(/\s+/g, ""), name: s1Name, title: s1Title },
-      sender2: { user: s2User, pass: s2Pass.replace(/\s+/g, ""), name: s2Name, title: s2Title },
-      lastFetched: Date.now()
-    };
-
-    return cachedEmailConfig;
-  }
-
-  async function getTransporterForSender(senderId?: string) {
-    const config = await getEmailSendersConfig();
-    const isSaurav = senderId === "saurav";
-    const sender = isSaurav ? config.sender2 : config.sender1;
-    const cleanPass = (sender.pass || "").replace(/\s+/g, "");
-
-    if (!sender.user || !cleanPass) {
-      return {
-        transporter: null,
-        fromEmail: sender.user,
-        fromName: sender.name,
-        signName: sender.name,
-        signTitle: sender.title,
-        error: `Gmail App Password is not configured for ${sender.name} (${sender.user || "no email"}). Please set it in Developer Settings > Email Senders.`
-      };
-    }
-
-    const transporter = nodemailer.createTransport({
-      service: "gmail",
-      auth: {
-        user: sender.user.trim(),
-        pass: cleanPass,
-      },
-    });
-
-    return {
-      transporter,
-      fromEmail: sender.user,
-      fromName: sender.name,
-      signName: sender.name,
-      signTitle: sender.title,
-      error: null
-    };
-  }
+  const getEmailSendersConfig = () => getSharedEmailSendersConfig(fbDb);
+  const getTransporterForSender = (senderId?: string) =>
+    getSharedTransporterForSender(fbDb, senderId);
 
   app.use(cors());
   app.use(express.json({ limit: "25mb" }));
@@ -244,9 +161,7 @@ async function startServer() {
 
     // Determine sender details via dynamic config
     const senderData = await getTransporterForSender(senderId);
-    const selectedTransporter = senderData.transporter;
     const fromEmail = senderData.fromEmail;
-    const fromName = senderData.fromName;
     const signName = senderData.signName;
     const signTitle = senderData.signTitle;
 
@@ -476,25 +391,21 @@ async function startServer() {
         `;
 
     try {
-      if (selectedTransporter) {
-        await selectedTransporter.sendMail({
-          from: `"${fromName}" <${fromEmail}>`,
-          to: clientEmail,
-          cc: ccRecipient,
-          subject: finalSubject,
-          html: emailHtml,
-        });
-        return res.status(200).json({ message: `Email sent successfully via ${fromName}!` });
-      }
-
-      return res.status(500).json({ 
-        error: senderData.error || `No email service configured for ${fromName}. Please verify credentials in Developer Settings > Email Senders.`
+      const sendRes = await sendMailWithFallback(fbDb, {
+        senderId,
+        to: clientEmail,
+        cc: ccRecipient,
+        subject: finalSubject,
+        html: emailHtml,
+        allowFallback: true,
       });
-
+      return res.status(200).json({
+        message: `Email sent successfully via ${sendRes.fromName}${sendRes.usedFallback ? ` (fallback: ${sendRes.deliveredVia})` : ""}!`,
+      });
     } catch (err: any) {
       console.error("Email error:", err);
       let errorMsg = err.message || "Failed to send email. Check your credentials.";
-      if (err.code === "EAUTH" || err.responseCode === 535 || (err.message && err.message.includes("535"))) {
+      if (isGmailAuthError(err)) {
         errorMsg = `Gmail Authentication Failed (535 Bad Credentials) for ${fromEmail}. The Gmail App Password is invalid or expired. Please update it in Developer Settings > Email Senders.`;
       }
       res.status(500).json({ error: errorMsg, code: err.code });
@@ -507,43 +418,22 @@ async function startServer() {
       return res.status(400).json({ error: "To, subject and html are required." });
     }
     try {
-      const senderData = await getTransporterForSender(senderId);
-      const selectedTransporter = senderData.transporter;
-      const fromEmail = senderData.fromEmail;
-      const fromName = senderData.fromName;
-
-      if (!selectedTransporter) {
-        return res.status(500).json({ 
-          error: senderData.error || "Email service not configured for the selected sender. Please update credentials in Developer Settings > Email Senders." 
-        });
-      }
-
-      const formattedAttachments = Array.isArray(attachments)
-        ? attachments
-            .filter((att: any) => att && att.filename && att.content)
-            .map((att: any) => ({
-              filename: String(att.filename),
-              content: String(att.content),
-              encoding: att.encoding === "base64" ? "base64" : undefined,
-              contentType: att.contentType ? String(att.contentType) : undefined,
-            }))
-        : undefined;
-
-      await selectedTransporter.sendMail({
-        from: `"${fromName}" <${fromEmail}>`,
+      const sendRes = await sendMailWithFallback(fbDb, {
+        senderId,
         to,
-        cc: cc || undefined,
+        cc,
         subject,
         html,
-        ...(formattedAttachments && formattedAttachments.length > 0
-          ? { attachments: formattedAttachments }
-          : {}),
+        attachments,
+        allowFallback: true,
       });
-      return res.status(200).json({ message: `Email sent successfully via ${fromName}!` });
+      return res.status(200).json({
+        message: `Email sent successfully via ${sendRes.fromName}${sendRes.usedFallback ? ` (fallback: ${sendRes.deliveredVia})` : ""}!`,
+      });
     } catch (err: any) {
       console.error("Generic Email error:", err);
       let errorMsg = err.message || "Failed to send email.";
-      if (err.code === "EAUTH" || err.responseCode === 535 || (err.message && err.message.includes("535"))) {
+      if (isGmailAuthError(err)) {
         errorMsg = `Gmail Authentication Failed (535 Bad Credentials). Google rejected the app password for this sender. Please update the Gmail App Password in Developer Settings > Email Senders.`;
       }
       res.status(500).json({ error: errorMsg, code: err.code });
@@ -608,7 +498,7 @@ async function startServer() {
         await setDoc(doc(fbDb, "settings", "emailConfig"), payload, { merge: true });
       }
 
-      cachedEmailConfig = null; // Invalidate cache
+      invalidateEmailConfigCache(); // Invalidate cache
       res.json({ success: true, message: "Email sender credentials saved successfully!" });
     } catch (e: any) {
       console.error("Error saving email config:", e);
@@ -728,10 +618,12 @@ async function startServer() {
     }
   });
 
+  // Server-side resilient bulk email dispatch queue
+  registerBulkEmailRoutes(app, { getDb: () => fbDb });
+
   // Automated Journey Checklist Email Reminders (shared with Vercel api/index.ts)
   const { runDueJourneyReminders } = registerJourneyReminderService(app, {
     getDb: () => fbDb,
-    getTransporterForSender,
   });
 
   app.get("/api/latest-videos", async (req, res) => {
