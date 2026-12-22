@@ -13,6 +13,8 @@ import { normalizeLeadSource, matchesLeadSource } from '../utils/leadSource';
 import { DEFAULT_PROGRAM_CATEGORY, PROGRAM_CATEGORY_OPTIONS, normalizeProgramCategory } from '../utils/programCategory';
 import { logActivity } from '../utils/activityLogger';
 
+const STRICT_PARTICIPANT_EMAIL_REGEX = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$/;
+
 // Types
 interface Participant {
   id: string;
@@ -479,8 +481,21 @@ export default function ParticipantsView({ currentUser = 'admin' }: Participants
       statePatch.designation = trimmed;
       statePatch.company = trimmedSecondary;
     } else if (field === 'email') {
-      if (!trimmed) {
-        alert('Email is required.');
+      if (!trimmed || !STRICT_PARTICIPANT_EMAIL_REGEX.test(trimmed)) {
+        alert('Please enter a valid email address (e.g. name@domain.com). Multiple emails or "/" separators are not allowed.');
+        return;
+      }
+      const targetProg = normalizeProgramCategory(selectedParticipant.programCategory).toLowerCase();
+      const targetBatch = String(selectedParticipant.batchNumber || '').trim();
+      const duplicate = participants.find(
+        (p) =>
+          p.id !== selectedParticipant.id &&
+          (p.email || '').trim().toLowerCase() === trimmed.toLowerCase() &&
+          normalizeProgramCategory(p.programCategory).toLowerCase() === targetProg &&
+          String(p.batchNumber || '').trim() === targetBatch
+      );
+      if (duplicate) {
+        alert(`A participant with email ${trimmed} is already enrolled in ${normalizeProgramCategory(selectedParticipant.programCategory)} (Batch ${targetBatch || 'N/A'}).`);
         return;
       }
       firestorePatch.email = trimmed;
@@ -533,6 +548,10 @@ export default function ParticipantsView({ currentUser = 'admin' }: Participants
       const normalizedSource = trimmed ? normalizeLeadSource(trimmed) : '';
       firestorePatch.leadSource = normalizedSource;
       statePatch.leadSource = normalizedSource;
+    } else if (field === 'clientPartner') {
+      const normalizedPartner = trimmed ? normalizeClientPartner(trimmed) : '';
+      firestorePatch.clientPartner = normalizedPartner;
+      statePatch.clientPartner = normalizedPartner;
     } else {
       firestorePatch[field] = trimmed;
       (statePatch as Record<string, any>)[field] = trimmed;
@@ -725,7 +744,7 @@ export default function ParticipantsView({ currentUser = 'admin' }: Participants
     }
 
     const trimmedEmail = editForm.email.trim();
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+    if (!STRICT_PARTICIPANT_EMAIL_REGEX.test(trimmedEmail)) {
       alert('Please enter a valid email address (e.g. name@domain.com). Multiple emails separated by "/" are not allowed.');
       return;
     }
@@ -1320,7 +1339,7 @@ export default function ParticipantsView({ currentUser = 'admin' }: Participants
             currentBatch.forEach((record: any, index: number) => {
               const email = (record['Email'] || '').trim();
               
-              if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+              if (!email || !STRICT_PARTICIPANT_EMAIL_REGEX.test(email)) {
                 failedCount++;
                 errorMessages.push(`Row ${i + index + 2}: Missing or invalid Email ("${email || 'empty'}").`);
                 return; // Skip this record
