@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { collection, doc, onSnapshot, query, setDoc } from 'firebase/firestore';
+import { doc, onSnapshot, runTransaction } from 'firebase/firestore';
 import { db } from '../firebase';
+import { subscribeParticipants } from '../utils/participantsStore';
 import { motion } from 'motion/react';
 import {
   Target,
@@ -111,28 +112,17 @@ export default function TeamTargetsDashboard({
     normalizedUser === 'gaurav';
 
   useEffect(() => {
-    const q = query(collection(db, 'participants'));
-    const unsubParticipants = onSnapshot(
-      q,
-      (snapshot) => {
-        const list: ParticipantRecord[] = snapshot.docs.map((d) => {
-          const data = d.data() as Record<string, any>;
-          return {
-            id: d.id,
-            batchNumber: String(data.batchNumber || '').trim(),
-            programCategory: normalizeProgramCategory(data.programCategory),
-            clientPartner: data.clientPartner || '',
-            leadSource: data.leadSource || '',
-          };
-        });
-        setParticipants(list);
-        setLoading(false);
-      },
-      (err) => {
-        console.error('Error listening to participants in TeamTargetsDashboard:', err);
-        setLoading(false);
-      }
-    );
+    const unsubParticipants = subscribeParticipants((rawDocs) => {
+      const list: ParticipantRecord[] = rawDocs.map((data) => ({
+        id: data.id,
+        batchNumber: String(data.batchNumber || '').trim(),
+        programCategory: normalizeProgramCategory(data.programCategory),
+        clientPartner: data.clientPartner || '',
+        leadSource: data.leadSource || '',
+      }));
+      setParticipants(list);
+      setLoading(false);
+    });
 
     const unsubRoi = onSnapshot(
       doc(db, 'settings', 'roiData'),
@@ -173,14 +163,18 @@ export default function TeamTargetsDashboard({
     setAddonsManualSeats(clamped);
     setSavingAddons(true);
     try {
-      await setDoc(
-        doc(db, 'settings', 'tascTargets'),
-        {
-          addonsActualSeats: clamped,
-          updatedAt: new Date().toISOString(),
-        },
-        { merge: true }
-      );
+      await runTransaction(db, async (tx) => {
+        const targetRef = doc(db, 'settings', 'tascTargets');
+        await tx.get(targetRef);
+        tx.set(
+          targetRef,
+          {
+            addonsActualSeats: clamped,
+            updatedAt: new Date().toISOString(),
+          },
+          { merge: true }
+        );
+      });
       void logActivity({
         actor: currentUser,
         area: 'targets',

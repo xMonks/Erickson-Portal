@@ -23,6 +23,31 @@ export interface PlatformRequestItem {
 }
 
 export const USER_REQUESTS_DOC = doc(db, 'settings', 'userRequests');
+const MAX_ACTIVE_REQUESTS = 200;
+
+async function archiveOverflowRequests(
+  fbDb: any,
+  overflow: PlatformRequestItem[],
+  actor: string
+): Promise<void> {
+  if (overflow.length === 0) return;
+  const year = new Date().getFullYear();
+  const archiveRef = doc(fbDb, 'settings', `userRequestsArchive_${year}`);
+  await runTransaction(fbDb, async (tx) => {
+    const snap = await tx.get(archiveRef);
+    const prev: PlatformRequestItem[] =
+      snap.exists() && Array.isArray(snap.data()?.requests)
+        ? (snap.data().requests as PlatformRequestItem[])
+        : [];
+    const seen = new Set(prev.map((r) => r.id));
+    const merged = [...overflow.filter((r) => !seen.has(r.id)), ...prev].slice(0, 600);
+    tx.set(
+      archiveRef,
+      { requests: merged, updatedAt: new Date().toISOString(), updatedBy: actor },
+      { merge: true }
+    );
+  });
+}
 
 function createRequestId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -53,22 +78,44 @@ export async function submitPlatformRequest(input: {
     status: 'pending',
   };
 
+  let overflowToArchive: PlatformRequestItem[] = [];
+
   await runTransaction(db, async (tx) => {
     const snap = await tx.get(USER_REQUESTS_DOC);
     const existing: PlatformRequestItem[] =
       snap.exists() && Array.isArray(snap.data()?.requests)
         ? (snap.data().requests as PlatformRequestItem[])
         : [];
+    const combined = [item, ...existing];
+    let kept = combined;
+    if (combined.length > MAX_ACTIVE_REQUESTS) {
+      // Keep open (pending/in_progress) items plus newest resolved items up to MAX_ACTIVE_REQUESTS
+      const activeOpen = combined.filter(
+        (r) => r.status === 'pending' || r.status === 'in_progress'
+      );
+      const closed = combined.filter(
+        (r) => r.status !== 'pending' && r.status !== 'in_progress'
+      );
+      const remainingSlots = Math.max(0, MAX_ACTIVE_REQUESTS - activeOpen.length);
+      const keptClosed = closed.slice(0, remainingSlots);
+      overflowToArchive = closed.slice(remainingSlots);
+      const keptIds = new Set([...activeOpen, ...keptClosed].map((r) => r.id));
+      kept = combined.filter((r) => keptIds.has(r.id));
+    }
     tx.set(
       USER_REQUESTS_DOC,
       {
-        requests: [item, ...existing],
+        requests: kept,
         updatedAt: now,
         updatedBy: item.submittedBy,
       },
       { merge: true }
     );
   });
+
+  if (overflowToArchive.length > 0) {
+    void archiveOverflowRequests(db, overflowToArchive, item.submittedBy);
+  }
 
   void logActivity({
     actor: item.submittedBy,

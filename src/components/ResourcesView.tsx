@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { collection, onSnapshot, query, doc, getDoc, setDoc } from 'firebase/firestore';
+import { getDoc, onSnapshot, doc, runTransaction } from 'firebase/firestore';
 import { db } from '../firebase';
+import { subscribeParticipants } from '../utils/participantsStore';
 import { motion, AnimatePresence } from 'motion/react';
 import { Search, Users, Mail, Loader2, CheckCircle2, AlertCircle, Eye, Send, BookOpen, ExternalLink, MessageCircle, Layers, ChevronDown, Check, X, Filter, Code, RotateCcw, Edit, RefreshCw, AlertTriangle, ArrowRight, Terminal, Copy, Download, Trash2, Maximize2, Minimize2, FileText, ChevronUp, Clock, Info, ShieldAlert } from 'lucide-react';
 import { matchesClientPartner } from '../utils/clientPartner';
@@ -1704,13 +1705,11 @@ export default function ResourcesView({
   const isGlobalUser = isAdmin || currentUser === 'Sheena' || currentUser === 'Vikram';
 
   useEffect(() => {
-    const q = query(collection(db, 'participants'));
-    const unsubscribe = onSnapshot(q, (snapshot) => {
+    const unsubscribe = subscribeParticipants((rawDocs) => {
       const parts: Participant[] = [];
-      snapshot.forEach((doc) => {
-        const data = doc.data();
+      rawDocs.forEach((data) => {
         if (isGlobalUser || matchesClientPartner(data.clientPartner, currentUser)) {
-          parts.push({ id: doc.id, ...data } as Participant);
+          parts.push({ ...data, id: data.id } as Participant);
         }
       });
       setParticipants(parts);
@@ -1847,25 +1846,28 @@ export default function ResourcesView({
     }
     setIsSavingTemplate(true);
     try {
-      const nextCustom = {
-        ...customTemplates,
-        [targetId]: {
-          id: targetId,
-          name: editName.trim(),
-          subject: editSubject,
-          headerImage: editHeaderImage,
-          headerLink: editHeaderLink,
-          content: editContent,
-          ...(isCreatingNewTemplate || selectedTemplate.isCustom
-            ? { isCustom: true, category: 'journey' as const }
-            : selectedTemplate.category
-            ? { category: selectedTemplate.category }
-            : {}),
-        }
+      const newTemplateEntry = {
+        id: targetId,
+        name: editName.trim(),
+        subject: editSubject,
+        headerImage: editHeaderImage,
+        headerLink: editHeaderLink,
+        content: editContent,
+        ...(isCreatingNewTemplate || selectedTemplate.isCustom
+          ? { isCustom: true, category: 'journey' as const }
+          : selectedTemplate.category
+          ? { category: selectedTemplate.category }
+          : {}),
       };
       const docRef = doc(db, 'settings', 'customTemplates');
-      await setDoc(docRef, nextCustom);
-      setCustomTemplates(nextCustom);
+      let mergedCustom: Record<string, any> = {};
+      await runTransaction(db, async (tx) => {
+        const snap = await tx.get(docRef);
+        const current = snap.exists() ? (snap.data() as Record<string, any>) : {};
+        mergedCustom = { ...current, [targetId]: newTemplateEntry };
+        tx.set(docRef, mergedCustom);
+      });
+      setCustomTemplates(mergedCustom);
       setSelectedTemplateId(targetId);
       setShowEditModal(false);
       setIsCreatingNewTemplate(false);
@@ -1898,10 +1900,15 @@ export default function ResourcesView({
     }
     setIsSavingTemplate(true);
     try {
-      const nextCustom = { ...customTemplates };
-      delete nextCustom[targetId];
       const docRef = doc(db, 'settings', 'customTemplates');
-      await setDoc(docRef, nextCustom);
+      let nextCustom: Record<string, any> = {};
+      await runTransaction(db, async (tx) => {
+        const snap = await tx.get(docRef);
+        const current = snap.exists() ? { ...(snap.data() as Record<string, any>) } : {};
+        delete current[targetId];
+        nextCustom = current;
+        tx.set(docRef, nextCustom);
+      });
       setCustomTemplates(nextCustom);
       if (isUserCustom) {
         setSelectedTemplateId(ALL_BUILTIN_TEMPLATES[0].id);

@@ -1,6 +1,11 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { collection, doc, onSnapshot, query, runTransaction } from 'firebase/firestore';
+import { doc, onSnapshot } from 'firebase/firestore';
 import { db } from '../firebase';
+import {
+  mutateBatchJourneyShard,
+  subscribeAllBatchJourneys,
+} from '../shared/batchJourneyStore';
+import { subscribeParticipants } from '../utils/participantsStore';
 import { motion } from 'motion/react';
 import {
   Award,
@@ -213,19 +218,15 @@ export default function MentoringView({
   const [previewGroupIdx, setPreviewGroupIdx] = useState(0);
 
   useEffect(() => {
-    const unsubParticipants = onSnapshot(query(collection(db, 'participants')), (snap) => {
-      const list: ParticipantSummary[] = [];
-      snap.forEach((d) => {
-        const raw = d.data();
-        list.push({
-          id: d.id,
-          firstName: raw.firstName || '',
-          lastName: raw.lastName || '',
-          email: raw.email || '',
-          phone: raw.phone || '',
-          batchNumber: String(raw.batchNumber || '').trim(),
-        });
-      });
+    const unsubParticipants = subscribeParticipants((rawDocs) => {
+      const list: ParticipantSummary[] = rawDocs.map((raw) => ({
+        id: raw.id,
+        firstName: raw.firstName || '',
+        lastName: raw.lastName || '',
+        email: raw.email || '',
+        phone: raw.phone || '',
+        batchNumber: String(raw.batchNumber || '').trim(),
+      }));
       setParticipants(list);
       setLoading(false);
     });
@@ -248,10 +249,8 @@ export default function MentoringView({
       setRoiBatches(list);
     });
 
-    const unsubJourneys = onSnapshot(doc(db, 'settings', 'batchJourneys'), (snap) => {
-      setJourneysMap(
-        snap.exists() ? ((snap.data()?.journeys as Record<string, BatchJourneyRecord>) || {}) : {}
-      );
+    const unsubJourneys = subscribeAllBatchJourneys(db, (nextMap) => {
+      setJourneysMap(nextMap);
     });
 
     return () => {
@@ -492,64 +491,12 @@ export default function MentoringView({
     ];
   }, [selectedMetrics]);
 
-  // Transactional Firestore mutator (same atomic pattern as JourneyView)
+  // Transactional per-batch sharded mutator
   const mutateBatchJourney = async (
     batchMeta: { id: string; name: string; startDate: string; endDate: string },
     updater: (current: BatchJourneyRecord) => BatchJourneyRecord
   ) => {
-    const journeysRef = doc(db, 'settings', 'batchJourneys');
-    await runTransaction(db, async (tx) => {
-      const snap = await tx.get(journeysRef);
-      const existingData = snap.exists() ? snap.data() : {};
-      const existingJourneys: Record<string, BatchJourneyRecord> = {
-        ...(existingData?.journeys || {}),
-      };
-      const existingBatch = existingJourneys[batchMeta.id];
-      const legacyDone = resolveLegacyLaunchedCompletion(
-        existingBatch?.preChecklist,
-        existingBatch?.postChecklist
-      );
-      const baseRecord: BatchJourneyRecord = {
-        batchId: batchMeta.id,
-        batchName: existingBatch?.batchName || batchMeta.name,
-        startDate: existingBatch?.startDate ?? batchMeta.startDate ?? '',
-        endDate: existingBatch?.endDate ?? batchMeta.endDate ?? '',
-        preChecklist: existingBatch?.preChecklist?.length
-          ? existingBatch.preChecklist
-          : buildDefaultChecklist('pre'),
-        duringChecklist: reconcileDuringChecklist(existingBatch?.duringChecklist, legacyDone),
-        postChecklist: reconcilePostChecklist(
-          existingBatch?.postChecklist,
-          existingBatch?.postTemplateVersion,
-          legacyDone
-        ),
-        mentoringChecklist: reconcileMentoringChecklist(
-          existingBatch?.mentoringChecklist,
-          existingBatch?.mentoringTemplateVersion
-        ),
-        ...(existingBatch?.mentoringSetup ? { mentoringSetup: existingBatch.mentoringSetup } : {}),
-        postTemplateVersion: POST_TEMPLATE_VERSION,
-        mentoringTemplateVersion: MENTORING_TEMPLATE_VERSION,
-        batchNotes: existingBatch?.batchNotes || '',
-      };
-
-      const updatedRecord = updater(baseRecord);
-      updatedRecord.postTemplateVersion = POST_TEMPLATE_VERSION;
-      updatedRecord.mentoringTemplateVersion = MENTORING_TEMPLATE_VERSION;
-      updatedRecord.updatedAt = new Date().toISOString();
-      updatedRecord.updatedBy = currentUser;
-
-      existingJourneys[batchMeta.id] = updatedRecord;
-      tx.set(
-        journeysRef,
-        {
-          journeys: existingJourneys,
-          updatedAt: new Date().toISOString(),
-          updatedBy: currentUser,
-        },
-        { merge: true }
-      );
-    });
+    await mutateBatchJourneyShard(db, batchMeta, updater, currentUser);
   };
 
   const handleSaveMentoringSetup = async (setup: MentoringCohortSetup) => {

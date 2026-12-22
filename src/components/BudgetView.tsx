@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo } from "react";
-import { collection, onSnapshot, query, doc, addDoc, deleteDoc, writeBatch, getDocs, setDoc } from "firebase/firestore";
+import { collection, onSnapshot, query, doc, addDoc, deleteDoc, writeBatch, getDocs, runTransaction } from "firebase/firestore";
 import { db } from "../firebase";
+import { subscribeParticipants } from "../utils/participantsStore";
 import { 
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, 
   PieChart, Pie, Cell, AreaChart, Area
@@ -207,12 +208,33 @@ export default function BudgetView() {
     updatedUseCrm: boolean = useCrmConversions
   ) => {
     try {
-      await setDoc(doc(db, "settings", "roiData"), {
-        batches: updatedBatches,
-        courseFee: updatedFee,
-        useCrmConversions: updatedUseCrm,
-        updatedAt: new Date().toISOString()
-      }, { merge: true });
+      const roiRef = doc(db, "settings", "roiData");
+      await runTransaction(db, async (tx) => {
+        const snap = await tx.get(roiRef);
+        const currentBatches: BatchROI[] = snap.exists() && Array.isArray(snap.data()?.batches)
+          ? snap.data().batches
+          : [];
+        const byId = new Map<string, BatchROI>();
+        currentBatches.forEach((b) => byId.set(String(b.id), b));
+        updatedBatches.forEach((b) => byId.set(String(b.id), b));
+        const removedIds = new Set(
+          roiBatches.filter((rb) => !updatedBatches.some((ub) => ub.id === rb.id)).map((rb) => String(rb.id))
+        );
+        removedIds.forEach((id) => byId.delete(id));
+        const merged = Array.from(byId.values()).sort(
+          (a, b) => (parseInt(a.id, 10) || 0) - (parseInt(b.id, 10) || 0)
+        );
+        tx.set(
+          roiRef,
+          {
+            batches: merged,
+            courseFee: updatedFee,
+            useCrmConversions: updatedUseCrm,
+            updatedAt: new Date().toISOString(),
+          },
+          { merge: true }
+        );
+      });
     } catch (err) {
       console.error("Error saving updated ROI configurations:", err);
     }
@@ -316,17 +338,10 @@ export default function BudgetView() {
     }
   };
 
-  // Subscribe to CRM participants for automatic conversions mapping
+  // Subscribe to CRM participants via shared singleton cache
   useEffect(() => {
-    const q = query(collection(db, "participants"));
-    const unsubscribe = onSnapshot(q, (snapshot) => {
-      const data: any[] = [];
-      snapshot.forEach((doc) => {
-        data.push({ id: doc.id, ...doc.data() });
-      });
-      setParticipants(data);
-    }, (error) => {
-      console.error("Error loading participants in BudgetView:", error);
+    const unsubscribe = subscribeParticipants((rawDocs) => {
+      setParticipants(rawDocs);
     });
     return () => unsubscribe();
   }, []);
@@ -351,7 +366,7 @@ export default function BudgetView() {
     return () => unsubscribe();
   }, []);
 
-  // Clear all data
+  // Clear all data (chunked under Firestore 500-op batch limit)
   const handleClearAllData = async () => {
     setShowClearConfirm(false);
     setIsClearing(true);
@@ -359,11 +374,14 @@ export default function BudgetView() {
       const q = query(collection(db, "adsBudgetTransactions"));
       const snapshot = await getDocs(q);
       if (!snapshot.empty) {
-        const batch = writeBatch(db);
-        snapshot.forEach((d) => {
-          batch.delete(d.ref);
-        });
-        await batch.commit();
+        const docs = snapshot.docs;
+        for (let i = 0; i < docs.length; i += 400) {
+          const batch = writeBatch(db);
+          docs.slice(i, i + 400).forEach((d) => {
+            batch.delete(d.ref);
+          });
+          await batch.commit();
+        }
         void logActivity({
           area: 'budget',
           action: 'Cleared budget ledger',
@@ -378,31 +396,41 @@ export default function BudgetView() {
     }
   };
 
-  // Seeding case study
+  // Seeding case study (requires explicit confirmation + chunked batches)
   const handleLoadCaseStudy = async () => {
+    if (
+      !window.confirm(
+        `This will DELETE all existing budget transactions and replace them with ${CASE_STUDY_TRANSACTIONS.length} Case Study ledger entries. Continue?`
+      )
+    ) {
+      return;
+    }
     setIsSeeding(true);
     try {
       const q = query(collection(db, "adsBudgetTransactions"));
       const snapshot = await getDocs(q);
-      const batch = writeBatch(db);
-      
-      // Clear any old logs to avoid duplicates and show the exact case structure
       if (!snapshot.empty) {
-        snapshot.forEach((d) => {
-          batch.delete(d.ref);
-        });
+        const docs = snapshot.docs;
+        for (let i = 0; i < docs.length; i += 400) {
+          const delBatch = writeBatch(db);
+          docs.slice(i, i + 400).forEach((d) => {
+            delBatch.delete(d.ref);
+          });
+          await delBatch.commit();
+        }
       }
 
-      // Add the exact 2026 case study entries block
-      CASE_STUDY_TRANSACTIONS.forEach((tx) => {
-        const docRef = doc(collection(db, "adsBudgetTransactions"));
-        batch.set(docRef, {
-          ...tx,
-          createdAt: new Date().toISOString()
+      for (let i = 0; i < CASE_STUDY_TRANSACTIONS.length; i += 400) {
+        const addBatch = writeBatch(db);
+        CASE_STUDY_TRANSACTIONS.slice(i, i + 400).forEach((tx) => {
+          const docRef = doc(collection(db, "adsBudgetTransactions"));
+          addBatch.set(docRef, {
+            ...tx,
+            createdAt: new Date().toISOString()
+          });
         });
-      });
-
-      await batch.commit();
+        await addBatch.commit();
+      }
       void logActivity({
         area: 'budget',
         action: 'Seeded case study budget data',

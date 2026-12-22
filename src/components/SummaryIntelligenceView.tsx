@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { collection, onSnapshot, query, doc } from 'firebase/firestore';
+import { onSnapshot, doc } from 'firebase/firestore';
 import { db } from '../firebase';
+import { subscribeParticipants } from '../utils/participantsStore';
 import {
   Calendar,
   ChevronDown,
@@ -213,29 +214,21 @@ export default function SummaryIntelligenceView({ currentUser = 'admin' }: Summa
   const isGlobalUser = isAdmin || currentUser === 'Sheena' || currentUser === 'Vikram';
 
   useEffect(() => {
-    const q = query(collection(db, 'participants'));
-    const unsubscribe = onSnapshot(
-      q,
-      (snapshot) => {
-        const data: Participant[] = [];
-        snapshot.forEach((docSnap) => {
-          const p = docSnap.data() as Participant;
-          if (isGlobalUser || matchesClientPartner(p.clientPartner, currentUser)) {
-            data.push({
-              id: docSnap.id,
-              ...p,
-              programCategory: normalizeProgramCategory(p.programCategory),
-            });
-          }
-        });
-        setParticipants(data);
-        setLoading(false);
-      },
-      (error) => {
-        console.error('Error listening to participants in SummaryIntelligenceView:', error);
-        setLoading(false);
-      }
-    );
+    const unsubscribe = subscribeParticipants((rawDocs) => {
+      const data: Participant[] = [];
+      rawDocs.forEach((docSnap) => {
+        const p = docSnap as unknown as Participant;
+        if (isGlobalUser || matchesClientPartner(p.clientPartner, currentUser)) {
+          data.push({
+            ...p,
+            id: docSnap.id,
+            programCategory: normalizeProgramCategory(p.programCategory),
+          });
+        }
+      });
+      setParticipants(data);
+      setLoading(false);
+    });
 
     return () => unsubscribe();
   }, [currentUser, isGlobalUser]);

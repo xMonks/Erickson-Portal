@@ -1,4 +1,22 @@
-const KNOWN_CLIENT_PARTNERS = ['Rejna', 'Saurav', 'Aakib', 'Gaurav', 'Preeti', 'Sheena', 'Vikram'] as const;
+const KNOWN_CLIENT_PARTNERS = [
+  'Rejna',
+  'Saurav',
+  'Aakib',
+  'Gaurav',
+  'Preeti',
+  'Sheena',
+  'Vikram',
+  'Shoiab',
+  'Deepak',
+  'Aishwarya',
+  'Archana',
+  'Charu',
+  'Hiban',
+  'MS',
+  'Radhika',
+  'Rahul',
+  'Shalini',
+] as const;
 
 /**
  * Normalizes a raw clientPartner string (e.g. "Rejna Balan", "rejna balan", "Saurav Tiwari")

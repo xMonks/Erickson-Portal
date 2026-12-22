@@ -19,6 +19,7 @@ import {
   SentReminderRecord,
 } from "./journeySchedule";
 import { resolvePortalPublicUrl, sendMailWithFallback } from "./emailTransport";
+import { loadAllBatchJourneysOnce } from "./batchJourneyStore";
 
 const MAX_ITEMS_PER_SWEEP = 60;
 const CATCH_UP_GRACE_DAYS = 7;
@@ -254,9 +255,9 @@ export async function loadJourneyReminderContext(fbDb: any) {
     throw new Error("Server-side Firebase is not initialized.");
   }
 
-  const [remSnap, journeysSnap, roiSnap] = await Promise.all([
+  const [remSnap, savedJourneys, roiSnap] = await Promise.all([
     getDoc(doc(fbDb, "settings", "journeyReminders")),
-    getDoc(doc(fbDb, "settings", "batchJourneys")),
+    loadAllBatchJourneysOnce(fbDb),
     getDoc(doc(fbDb, "settings", "roiData")),
   ]);
 
@@ -268,8 +269,6 @@ export async function loadJourneyReminderContext(fbDb: any) {
     ? [...remData.recentLogs]
     : [];
 
-  const savedJourneys: Record<string, Partial<BatchJourneyRecord>> =
-    journeysSnap.exists() && journeysSnap.data()?.journeys ? journeysSnap.data().journeys : {};
   const roiBatches: Array<{ id?: string; name?: string; startDate?: string; endDate?: string }> =
     roiSnap.exists() && Array.isArray(roiSnap.data()?.batches) ? roiSnap.data().batches : [];
 

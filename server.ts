@@ -18,6 +18,11 @@ import {
   sendMailWithFallback,
 } from "./src/shared/emailTransport";
 import { registerBulkEmailRoutes } from "./src/shared/bulkEmailService";
+import {
+  registerAuthAndSecurityMiddleware,
+  sanitizeZohoAccountsDomain,
+  sanitizeZohoApiDomain,
+} from "./src/shared/authService";
 
 const currentFilename =
   typeof __filename !== "undefined"
@@ -49,6 +54,7 @@ async function startServer() {
 
   app.use(cors());
   app.use(express.json({ limit: "25mb" }));
+  registerAuthAndSecurityMiddleware(app);
 
   // API routes
   app.post("/api/add-to-calendar", async (req, res) => {
@@ -660,28 +666,32 @@ async function startServer() {
     }
   });
 
-  // Gemini API key state & lazy resolution (supports Firestore settings/aiConfig override & env var)
-  let customGeminiApiKey: string | null = null;
+  // Gemini API key state & lazy resolution (30s TTL cache over Firestore settings/aiConfig & env)
+  let geminiKeyCache: { value: string; fetchedAt: number } | null = null;
 
   async function getEffectiveGeminiApiKey(): Promise<string> {
-    if (customGeminiApiKey) {
-      return customGeminiApiKey;
+    if (geminiKeyCache && Date.now() - geminiKeyCache.fetchedAt < 30_000) {
+      return geminiKeyCache.value;
     }
+    let resolved = "";
     if (fbDb) {
       try {
         const aiDoc = await getDoc(doc(fbDb, "settings", "aiConfig"));
         if (aiDoc.exists()) {
           const data = aiDoc.data();
           if (data.apiKey && typeof data.apiKey === "string" && data.apiKey.trim()) {
-            customGeminiApiKey = data.apiKey.trim();
-            return customGeminiApiKey;
+            resolved = data.apiKey.trim();
           }
         }
       } catch (e) {
         console.warn("Could not read settings/aiConfig from Firestore:", e);
       }
     }
-    return (process.env.GEMINI_API_KEY || "").trim();
+    if (!resolved) {
+      resolved = (process.env.GEMINI_API_KEY || "").trim();
+    }
+    geminiKeyCache = { value: resolved, fetchedAt: Date.now() };
+    return resolved;
   }
 
   // Get Google Gen AI client with robust lazy-initialization
@@ -1059,7 +1069,7 @@ ${context}
       let source = "none";
       let maskedKey = "";
       if (effectiveKey) {
-        source = customGeminiApiKey ? "database" : (process.env.GEMINI_API_KEY ? "env" : "database");
+        source = process.env.GEMINI_API_KEY && effectiveKey === process.env.GEMINI_API_KEY.trim() ? "env" : "database";
         maskedKey = effectiveKey.length > 8 
           ? `${effectiveKey.substring(0, 6)}...${effectiveKey.slice(-4)}`
           : "******";
@@ -1140,12 +1150,15 @@ ${context}
     try {
       const { apiKey } = req.body;
       const trimmed = (apiKey || "").trim();
-      customGeminiApiKey = trimmed || null;
+      geminiKeyCache = null;
       if (fbDb) {
         await setDoc(doc(fbDb, "settings", "aiConfig"), {
           apiKey: trimmed,
           updatedAt: new Date().toISOString()
         }, { merge: true });
+      }
+      if (trimmed) {
+        geminiKeyCache = { value: trimmed, fetchedAt: Date.now() };
       }
       res.json({ 
         success: true, 
@@ -1810,7 +1823,15 @@ Respond with ONLY a valid JSON object matching this structure:
       apiDomain = "www.zohoapis.com.cn";
     }
 
-    return { clientId, clientSecret, region, refreshToken, accountsDomain, apiDomain, source };
+    return {
+      clientId,
+      clientSecret,
+      region,
+      refreshToken,
+      accountsDomain: sanitizeZohoAccountsDomain(overrides?.accountsDomain, accountsDomain),
+      apiDomain: sanitizeZohoApiDomain(overrides?.apiDomain, apiDomain),
+      source,
+    };
   }
 
   // Zoho Endpoint 1: Get Connection Status & Diagnostics

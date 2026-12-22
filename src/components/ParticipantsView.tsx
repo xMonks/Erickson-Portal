@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { collection, onSnapshot, query, orderBy, writeBatch, doc, updateDoc, setDoc, deleteDoc, getDoc, deleteField } from 'firebase/firestore';
+import { onSnapshot, writeBatch, doc, updateDoc, setDoc, deleteDoc, deleteField } from 'firebase/firestore';
 import { db } from '../firebase';
+import { subscribeParticipants } from '../utils/participantsStore';
 import { Search, Filter, X, ChevronDown, ChevronUp, Download, Upload, Loader2, Mail, Phone, MapPin, Building2, Briefcase, GraduationCap, Linkedin, Plus, Send, Trash2, AlertCircle, CalendarPlus, Edit3, MessageCircle, Sparkles, Camera, ExternalLink, Image, Check, Pencil, Clock } from 'lucide-react';
 import Papa from 'papaparse';
 import * as XLSX from 'xlsx';
@@ -723,14 +724,38 @@ export default function ParticipantsView({ currentUser = 'admin' }: Participants
       return;
     }
 
+    const trimmedEmail = editForm.email.trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+      alert('Please enter a valid email address (e.g. name@domain.com). Multiple emails separated by "/" are not allowed.');
+      return;
+    }
+
+    const targetProg = normalizeProgramCategory(editForm.programCategory).toLowerCase();
+    const targetBatch = String(editForm.batchNumber || '').trim();
+    const duplicate = participants.find(
+      (p) =>
+        p.id !== selectedParticipant?.id &&
+        (p.email || '').trim().toLowerCase() === trimmedEmail.toLowerCase() &&
+        normalizeProgramCategory(p.programCategory).toLowerCase() === targetProg &&
+        String(p.batchNumber || '').trim() === targetBatch
+    );
+    if (duplicate) {
+      alert(
+        `A participant with email ${trimmedEmail} is already enrolled in ${normalizeProgramCategory(editForm.programCategory)} (Batch ${targetBatch || 'N/A'}).`
+      );
+      return;
+    }
+
     setIsSaving(true);
     try {
       if (isAddingNew) {
-        const docRef = doc(collection(db, 'participants'));
+        const docRef = doc(db, 'participants', `p_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`);
         const trimmedHours = coachingHoursInput.trim();
         const parsedHours = trimmedHours && /^\d+(\.\d+)?$/.test(trimmedHours) ? Number(trimmedHours) : undefined;
         const newParticipant = {
           ...editForm,
+          email: trimmedEmail,
+          ...(editForm.clientPartner ? { clientPartner: normalizeClientPartner(editForm.clientPartner) } : {}),
           ...(parsedHours !== undefined ? { coachingHours: parsedHours } : {}),
           programCategory: normalizeProgramCategory(editForm.programCategory),
           remainingAmount: (editForm.totalAmount || 0) - (editForm.paymentReceived || 0),
@@ -760,6 +785,8 @@ export default function ParticipantsView({ currentUser = 'admin' }: Participants
         const parsedHours = trimmedHours && /^\d+(\.\d+)?$/.test(trimmedHours) ? Number(trimmedHours) : undefined;
         const updatedData: Record<string, any> = {
           ...editForm,
+          email: trimmedEmail,
+          ...(editForm.clientPartner ? { clientPartner: normalizeClientPartner(editForm.clientPartner) } : {}),
           coachingHours: parsedHours,
           programCategory: normalizeProgramCategory(editForm.programCategory),
           remainingAmount: (editForm.totalAmount || 0) - (editForm.paymentReceived || 0)
@@ -959,25 +986,15 @@ export default function ParticipantsView({ currentUser = 'admin' }: Participants
     }
   };
 
-  // Fetch data from Firestore
+  // Subscribe to shared participants cache
   useEffect(() => {
-    const q = query(collection(db, 'participants'));
-    
-    const unsubscribe = onSnapshot(q, (snapshot) => {
-      const data: Participant[] = [];
-      snapshot.forEach((docSnap) => {
-        const raw = docSnap.data();
-        data.push({
-          id: docSnap.id,
-          ...raw,
-          programCategory: normalizeProgramCategory(raw.programCategory),
-        } as Participant);
-      });
+    const unsubscribe = subscribeParticipants((rawDocs) => {
+      const data: Participant[] = rawDocs.map((raw) => ({
+        ...raw,
+        id: raw.id,
+        programCategory: normalizeProgramCategory(raw.programCategory),
+      } as Participant));
       setParticipants(data);
-      setLoading(false);
-    }, (err) => {
-      console.error("Error fetching participants:", err);
-      setError("Failed to load participants data.");
       setLoading(false);
     });
 
@@ -1303,9 +1320,9 @@ export default function ParticipantsView({ currentUser = 'admin' }: Participants
             currentBatch.forEach((record: any, index: number) => {
               const email = (record['Email'] || '').trim();
               
-              if (!email) {
+              if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
                 failedCount++;
-                errorMessages.push(`Row ${i + index + 2}: Missing required Email.`);
+                errorMessages.push(`Row ${i + index + 2}: Missing or invalid Email ("${email || 'empty'}").`);
                 return; // Skip this record
               }
 
@@ -1339,6 +1356,7 @@ export default function ParticipantsView({ currentUser = 'admin' }: Participants
                 setIfValid('tlc', rec['TLC']);
                 setIfValidNum('coachingHours', rec['Coaching Hours']);
                 setIfValid('clientPartner', rec['Client Partner']);
+                if (data.clientPartner) data.clientPartner = normalizeClientPartner(data.clientPartner);
                 setIfValid('leadSource', rec['Lead Source']);
                 if (data.leadSource) data.leadSource = normalizeLeadSource(data.leadSource);
                 setIfValid('profilePicture', rec['Profile Picture URL']);
@@ -1384,7 +1402,9 @@ export default function ParticipantsView({ currentUser = 'admin' }: Participants
               } else {
                 // Create new
                 if (importConfig.createNew) {
-                  const docRef = doc(collection(db, 'participants'));
+                  const newId = `p_${Date.now()}_${i}_${index}_${Math.random().toString(36).slice(2, 6)}`;
+                  const docRef = doc(db, 'participants', newId);
+                  emailProgramToIdMap.set(upsertKey, newId);
                   
                   if (validFields.totalAmount !== undefined || validFields.paymentReceived !== undefined) {
                     validFields.remainingAmount = (validFields.totalAmount || 0) - (validFields.paymentReceived || 0);

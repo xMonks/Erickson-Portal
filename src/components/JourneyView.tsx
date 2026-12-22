@@ -1,12 +1,15 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  collection,
   doc,
   onSnapshot,
-  query,
   runTransaction,
 } from 'firebase/firestore';
 import { db } from '../firebase';
+import {
+  mutateBatchJourneyShard,
+  subscribeAllBatchJourneys,
+} from '../shared/batchJourneyStore';
+import { subscribeParticipants } from '../utils/participantsStore';
 import {
   AlertTriangle,
   BellRing,
@@ -437,23 +440,18 @@ export default function JourneyView({ currentUser = 'admin', onNavigate, allowed
 
   // Firestore listeners
   useEffect(() => {
-    const qParticipants = query(collection(db, 'participants'));
-    const unsubParticipants = onSnapshot(qParticipants, (snapshot) => {
-      const list: ParticipantSummary[] = [];
-      snapshot.forEach((docSnap) => {
-        const d = docSnap.data();
-        list.push({
-          id: docSnap.id,
-          firstName: d.firstName || '',
-          lastName: d.lastName || '',
-          email: d.email || '',
-          phone: d.phone || '',
-          countryCode: d.countryCode || '',
-          fullAddress: d.fullAddress || '',
-          batchNumber: String(d.batchNumber || '').trim(),
-          clientPartner: d.clientPartner || '',
-        });
-      });
+    const unsubParticipants = subscribeParticipants((rawDocs) => {
+      const list: ParticipantSummary[] = rawDocs.map((d) => ({
+        id: d.id,
+        firstName: d.firstName || '',
+        lastName: d.lastName || '',
+        email: d.email || '',
+        phone: d.phone || '',
+        countryCode: d.countryCode || '',
+        fullAddress: d.fullAddress || '',
+        batchNumber: String(d.batchNumber || '').trim(),
+        clientPartner: d.clientPartner || '',
+      }));
       setParticipants(list);
       setLoading(false);
     });
@@ -475,13 +473,8 @@ export default function JourneyView({ currentUser = 'admin', onNavigate, allowed
       setRoiBatches(list);
     });
 
-    const unsubJourneys = onSnapshot(doc(db, 'settings', 'batchJourneys'), (snap) => {
-      if (snap.exists()) {
-        const data = snap.data();
-        setJourneysMap((data?.journeys as Record<string, BatchJourneyRecord>) || {});
-      } else {
-        setJourneysMap({});
-      }
+    const unsubJourneys = subscribeAllBatchJourneys(db, (nextMap) => {
+      setJourneysMap(nextMap);
     });
 
     const unsubCalendar = onSnapshot(doc(db, 'settings', 'calendarLinks'), (snap) => {
@@ -718,60 +711,12 @@ export default function JourneyView({ currentUser = 'admin', onNavigate, allowed
     setEditingNoteKey(null);
   }, [selectedJourney?.batchId]);
 
-  // Transactional saver for batch journeys
+  // Transactional per-batch sharded saver (avoids 1 MiB single-document limit)
   const mutateBatchJourney = async (
     batchMeta: BatchMeta,
     updater: (current: BatchJourneyRecord) => BatchJourneyRecord
   ) => {
-    const journeysRef = doc(db, 'settings', 'batchJourneys');
-    await runTransaction(db, async (tx) => {
-      const snap = await tx.get(journeysRef);
-      const existingData = snap.exists() ? snap.data() : {};
-      const existingJourneys: Record<string, BatchJourneyRecord> = {
-        ...(existingData?.journeys || {}),
-      };
-      const existingBatch = existingJourneys[batchMeta.id];
-      const legacyDone = resolveLegacyLaunchedCompletion(
-        existingBatch?.preChecklist,
-        existingBatch?.postChecklist
-      );
-      const baseRecord: BatchJourneyRecord = {
-        batchId: batchMeta.id,
-        batchName: existingBatch?.batchName || batchMeta.name,
-        startDate: existingBatch?.startDate ?? batchMeta.startDate ?? '',
-        endDate: existingBatch?.endDate ?? batchMeta.endDate ?? '',
-        preChecklist: existingBatch?.preChecklist?.length
-          ? existingBatch.preChecklist
-          : buildDefaultChecklist('pre'),
-        duringChecklist: reconcileDuringChecklist(existingBatch?.duringChecklist, legacyDone),
-        postChecklist: reconcilePostChecklist(
-          existingBatch?.postChecklist,
-          existingBatch?.postTemplateVersion,
-          legacyDone
-        ),
-        mentoringChecklist: reconcileMentoringChecklist(
-          existingBatch?.mentoringChecklist,
-          existingBatch?.mentoringTemplateVersion
-        ),
-        ...(existingBatch?.mentoringSetup ? { mentoringSetup: existingBatch.mentoringSetup } : {}),
-        postTemplateVersion: POST_TEMPLATE_VERSION,
-        mentoringTemplateVersion: MENTORING_TEMPLATE_VERSION,
-        batchNotes: existingBatch?.batchNotes || '',
-      };
-
-      const updatedRecord = updater(baseRecord);
-      updatedRecord.postTemplateVersion = POST_TEMPLATE_VERSION;
-      updatedRecord.mentoringTemplateVersion = MENTORING_TEMPLATE_VERSION;
-      updatedRecord.updatedAt = new Date().toISOString();
-      updatedRecord.updatedBy = currentUser;
-
-      existingJourneys[batchMeta.id] = updatedRecord;
-      tx.set(
-        journeysRef,
-        { journeys: existingJourneys, updatedAt: new Date().toISOString() },
-        { merge: true }
-      );
-    });
+    await mutateBatchJourneyShard(db, batchMeta, updater, currentUser);
   };
 
   // Keep roiData batch startDate & endDate in sync when updating or adding a batch

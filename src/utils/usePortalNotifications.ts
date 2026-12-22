@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { collection, doc, onSnapshot, query } from 'firebase/firestore';
+import { doc, onSnapshot } from 'firebase/firestore';
 import { db } from '../firebase';
+import { subscribeAllBatchJourneys } from '../shared/batchJourneyStore';
+import { subscribeParticipants } from './participantsStore';
 import type { PortalView } from '../components/Sidebar';
 import type { ActivityArea, ActivityLogEntry } from './activityLogger';
 import {
@@ -146,19 +148,15 @@ export function usePortalNotifications(params: {
       }
     });
 
-    const unsubParticipants = onSnapshot(query(collection(db, 'participants')), (snap) => {
-      const list: any[] = [];
-      snap.forEach((d) => {
-        const raw = d.data();
-        if (isGlobalUser || matchesClientPartner(raw.clientPartner, currentUser)) {
-          list.push({ id: d.id, ...raw });
-        }
-      });
+    const unsubParticipants = subscribeParticipants((rawDocs) => {
+      const list = rawDocs.filter(
+        (raw) => isGlobalUser || matchesClientPartner(raw.clientPartner, currentUser)
+      );
       setRecentParticipants(list);
     });
 
-    const unsubJourneys = onSnapshot(doc(db, 'settings', 'batchJourneys'), (snap) => {
-      setJourneysMap(snap.exists() ? ((snap.data()?.journeys as Record<string, BatchJourneyRecord>) || {}) : {});
+    const unsubJourneys = subscribeAllBatchJourneys(db, (nextMap) => {
+      setJourneysMap(nextMap);
     });
 
     const unsubRoi = onSnapshot(doc(db, 'settings', 'roiData'), (snap) => {

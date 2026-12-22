@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { collection, onSnapshot, query, doc } from 'firebase/firestore';
+import { onSnapshot, doc } from 'firebase/firestore';
 import { db } from '../firebase';
+import { subscribeParticipants } from '../utils/participantsStore';
 import { 
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, 
   PieChart, Pie, Cell, LineChart, Line, AreaChart, Area
@@ -115,15 +116,14 @@ export default function DashboardView({
   const isGlobalUser = isAdmin || currentUser === 'Sheena' || currentUser === 'Vikram';
 
   useEffect(() => {
-    const q = query(collection(db, 'participants'));
-    const unsubscribe = onSnapshot(q, (snapshot) => {
+    const unsubscribe = subscribeParticipants((rawDocs) => {
       const data: Participant[] = [];
-      snapshot.forEach((docSnap) => {
-        const raw = docSnap.data() as Participant;
+      rawDocs.forEach((docSnap) => {
+        const raw = docSnap as unknown as Participant;
         if (isGlobalUser || matchesClientPartner(raw.clientPartner, currentUser)) {
           data.push({
-            id: docSnap.id,
             ...raw,
+            id: docSnap.id,
             programCategory: normalizeProgramCategory(raw.programCategory),
           });
         }

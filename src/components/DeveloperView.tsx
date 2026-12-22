@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react";
-import { doc, getDoc, setDoc, onSnapshot } from "firebase/firestore";
+import { doc, setDoc, onSnapshot, runTransaction } from "firebase/firestore";
 import { db } from "../firebase";
 import { 
   Save, 
@@ -277,50 +277,6 @@ export default function DeveloperView({ currentUser = 'admin' }: { currentUser?:
       setIsLoading(false);
     });
 
-    // 3. Listen to settings/zohoConfig
-    const zohoRef = doc(db, 'settings', 'zohoConfig');
-    const unsubscribeZoho = onSnapshot(zohoRef, (docSnap) => {
-      if (docSnap.exists()) {
-        const zData = docSnap.data();
-        setZohoForm(prev => ({
-          ...prev,
-          clientId: zData.clientId || "",
-          clientSecret: zData.clientSecret || "",
-          refreshToken: zData.refreshToken || "",
-          region: zData.region || "in"
-        }));
-      }
-    });
-
-    // 4. Listen to settings/aiConfig
-    const aiRef = doc(db, 'settings', 'aiConfig');
-    const unsubscribeAi = onSnapshot(aiRef, (docSnap) => {
-      if (docSnap.exists()) {
-        const aData = docSnap.data();
-        if (aData.apiKey !== undefined) {
-          setAiConfig({ apiKey: aData.apiKey || "" });
-        }
-      }
-    });
-
-    // 5. Listen to settings/emailConfig
-    const emailRef = doc(db, 'settings', 'emailConfig');
-    const unsubscribeEmail = onSnapshot(emailRef, (docSnap) => {
-      if (docSnap.exists()) {
-        const d = docSnap.data();
-        setEmailConfig({
-          sender1User: d.sender1User || "marketing@xmonks.com",
-          sender1Password: d.sender1Password || "",
-          sender1Name: d.sender1Name || "Gaurav Arora",
-          sender1Title: d.sender1Title || "Inspirer",
-          sender2User: d.sender2User || "saurav@erickson.co.in",
-          sender2Password: d.sender2Password || "",
-          sender2Name: d.sender2Name || "Saurav Tiwari",
-          sender2Title: d.sender2Title || "Erickson Coaching India"
-        });
-      }
-    });
-
     const unsubscribeActivity = onSnapshot(doc(db, 'settings', 'activityLogs'), (snapshot) => {
       if (snapshot.exists()) {
         const data = snapshot.data();
@@ -338,9 +294,6 @@ export default function DeveloperView({ currentUser = 'admin' }: { currentUser?:
     return () => {
       unsubscribeLinks();
       unsubscribeRoi();
-      unsubscribeZoho();
-      unsubscribeAi();
-      unsubscribeEmail();
       unsubscribeActivity();
     };
   }, []);
@@ -353,6 +306,15 @@ export default function DeveloperView({ currentUser = 'admin' }: { currentUser?:
       if (res.ok && contentType.includes("application/json")) {
         const data = await res.json();
         setEmailStatus(data);
+        setEmailConfig((prev) => ({
+          ...prev,
+          sender1User: data?.sender1?.email || prev.sender1User,
+          sender1Name: data?.sender1?.name || prev.sender1Name,
+          sender1Title: data?.sender1?.title || prev.sender1Title,
+          sender2User: data?.sender2?.email || prev.sender2User,
+          sender2Name: data?.sender2?.name || prev.sender2Name,
+          sender2Title: data?.sender2?.title || prev.sender2Title,
+        }));
       }
     } catch (e) {
       console.warn("Error fetching email status:", e);
@@ -365,33 +327,35 @@ export default function DeveloperView({ currentUser = 'admin' }: { currentUser?:
     setIsSavingEmail(true);
     setSaveStatus({ type: null, message: '' });
     try {
-      const sanitizedConfig = {
-        ...emailConfig,
-        sender1Password: emailConfig.sender1Password.trim().replace(/\s+/g, ""),
-        sender2Password: emailConfig.sender2Password.trim().replace(/\s+/g, ""),
+      const cleanPass1 = emailConfig.sender1Password.trim().replace(/\s+/g, "");
+      const cleanPass2 = emailConfig.sender2Password.trim().replace(/\s+/g, "");
+      const payload: Record<string, string> = {
+        sender1User: emailConfig.sender1User.trim(),
+        sender1Name: emailConfig.sender1Name.trim(),
+        sender1Title: emailConfig.sender1Title.trim(),
+        sender2User: emailConfig.sender2User.trim(),
+        sender2Name: emailConfig.sender2Name.trim(),
+        sender2Title: emailConfig.sender2Title.trim(),
+        ...(cleanPass1 ? { sender1Password: cleanPass1 } : {}),
+        ...(cleanPass2 ? { sender2Password: cleanPass2 } : {}),
       };
 
-      // 1. Direct write to Firestore
-      await setDoc(doc(db, "settings", "emailConfig"), {
-        ...sanitizedConfig,
-        updatedAt: new Date().toISOString()
-      }, { merge: true });
+      const res = await fetch("/api/email/save-config", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData?.error || "Failed to save email settings on server.");
+      }
 
-      // 2. Notify backend
-      try {
-        await fetch("/api/email/save-config", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(sanitizedConfig)
-        });
-      } catch (_) {}
-
-      setEmailConfig(sanitizedConfig);
+      setEmailConfig((prev) => ({ ...prev, sender1Password: "", sender2Password: "" }));
       void logActivity({
         actor: currentUser,
         area: 'developer',
         action: 'Updated email sender settings',
-        summary: `Saved SMTP sender configuration for ${sanitizedConfig.sender1Name} (${sanitizedConfig.sender1User}) and ${sanitizedConfig.sender2Name} (${sanitizedConfig.sender2User})`,
+        summary: `Saved SMTP sender configuration for ${payload.sender1Name} (${payload.sender1User}) and ${payload.sender2Name} (${payload.sender2User})`,
         targetLabel: 'Email Senders & SMTP',
       });
       setSaveStatus({ type: 'success', message: 'Email sender credentials saved successfully!' });
@@ -498,18 +462,6 @@ export default function DeveloperView({ currentUser = 'admin' }: { currentUser?:
       if (res.ok && contentType.includes("application/json")) {
         const data = await res.json();
         setAiStatus(data);
-      } else {
-        // Fall back to checking Firestore doc
-        const aiDoc = await getDoc(doc(db, "settings", "aiConfig"));
-        if (aiDoc.exists() && aiDoc.data().apiKey) {
-          const k = aiDoc.data().apiKey;
-          setAiStatus({
-            isConfigured: true,
-            source: "database",
-            maskedKey: k.length > 8 ? `${k.substring(0, 6)}...${k.slice(-4)}` : "******",
-            model: "gemini-3.8-flash"
-          });
-        }
       }
     } catch (e) {
       console.warn("Error fetching AI status:", e);
@@ -552,22 +504,16 @@ export default function DeveloperView({ currentUser = 'admin' }: { currentUser?:
     setSaveStatus({ type: null, message: '' });
     const trimmedKey = aiConfig.apiKey.trim();
     try {
-      // 1. Direct write to Firestore settings/aiConfig for immediate persistence
-      await setDoc(doc(db, "settings", "aiConfig"), {
-        apiKey: trimmedKey,
-        updatedAt: new Date().toISOString()
-      }, { merge: true });
-
-      // 2. Also notify backend endpoint if online
-      try {
-        await fetch("/api/ai/save-key", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ apiKey: trimmedKey })
-        });
-      } catch (_) {
-        // Backend notification non-fatal as Firestore is the master source of truth
+      const res = await fetch("/api/ai/save-key", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ apiKey: trimmedKey })
+      });
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData?.error || "Failed to save Gemini key on server.");
       }
+      setAiConfig({ apiKey: "" });
 
       void logActivity({
         actor: currentUser,
@@ -594,20 +540,15 @@ export default function DeveloperView({ currentUser = 'admin' }: { currentUser?:
     setAiConfig({ apiKey: "" });
     setIsSavingAiKey(true);
     try {
-      // 1. Clear in Firestore
-      await setDoc(doc(db, "settings", "aiConfig"), {
-        apiKey: "",
-        updatedAt: new Date().toISOString()
-      }, { merge: true });
-
-      // 2. Notify backend
-      try {
-        await fetch("/api/ai/save-key", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ apiKey: "" })
-        });
-      } catch (_) {}
+      const res = await fetch("/api/ai/save-key", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ apiKey: "" })
+      });
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData?.error || "Failed to clear Gemini key.");
+      }
 
       void logActivity({
         actor: currentUser,
@@ -838,13 +779,24 @@ export default function DeveloperView({ currentUser = 'admin' }: { currentUser?:
     setIsSaving(true);
     setSaveStatus({ type: null, message: '' });
     try {
-      await setDoc(doc(db, 'settings', 'roiData'), {
-        ...roiData,
-        batches: updatedBatches,
-        updatedAt: new Date().toISOString()
-      }, { merge: true });
-      
-      setRoiData(prev => ({ ...prev, batches: updatedBatches }));
+      const roiRef = doc(db, 'settings', 'roiData');
+      let mergedBatches = updatedBatches;
+      await runTransaction(db, async (tx) => {
+        const snap = await tx.get(roiRef);
+        const currentData = snap.exists() ? snap.data() : {};
+        tx.set(
+          roiRef,
+          {
+            ...currentData,
+            ...roiData,
+            batches: updatedBatches,
+            updatedAt: new Date().toISOString(),
+          },
+          { merge: true }
+        );
+        mergedBatches = updatedBatches;
+      });
+      setRoiData((prev) => ({ ...prev, batches: mergedBatches }));
       void logActivity({
         actor: currentUser,
         area: 'developer',

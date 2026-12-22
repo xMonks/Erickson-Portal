@@ -3,8 +3,9 @@ import { motion, AnimatePresence } from "motion/react";
 import Papa from "papaparse";
 import * as XLSX from "xlsx";
 import { saveAs } from "file-saver";
-import { collection, doc, onSnapshot, query, writeBatch } from "firebase/firestore";
+import { doc, onSnapshot, writeBatch } from "firebase/firestore";
 import { db } from "./firebase";
+import { subscribeParticipants } from "./utils/participantsStore";
 import { Users, FileText, Send, Mail, User, CheckCircle2, AlertCircle, Eye, Calendar, Clock, Video, ChevronRight, Loader2, Lock, Upload, Download, Trash2, Zap, Menu, Compass, MessageSquarePlus } from "lucide-react";
 import { DEFAULT_PROGRAM_CATEGORY, normalizeProgramCategory } from "./utils/programCategory";
 import ParticipantsView from "./components/ParticipantsView";
@@ -47,15 +48,13 @@ const extractStartDate = (part1String?: string, batchStartDate?: string) => {
 };
 
 export default function App() {
-  const [isLoggedIn, setIsLoggedIn] = useState(() => {
-    return localStorage.getItem("isLoggedIn") === "true";
-  });
-  const [currentUser, setCurrentUser] = useState(() => {
-    return localStorage.getItem("currentUser") || "";
-  });
+  const [isLoggedIn, setIsLoggedIn] = useState(false);
+  const [isVerifyingSession, setIsVerifyingSession] = useState(true);
+  const [currentUser, setCurrentUser] = useState("");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [loginError, setLoginError] = useState("");
+  const [isLoggingIn, setIsLoggingIn] = useState(false);
 
   const [clientName, setClientName] = useState("");
   const [clientEmail, setClientEmail] = useState("");
@@ -181,22 +180,56 @@ export default function App() {
   const [participants, setParticipants] = useState<any[]>([]);
   const hasBackfilledProgramCategoryRef = useRef(false);
 
+  // Verify authoritative server session on mount (localStorage cannot forge roles)
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const res = await fetch('/api/auth/session', { credentials: 'include' });
+        const data = await res.json().catch(() => ({ authenticated: false }));
+        if (!active) return;
+        if (data?.authenticated && data?.user) {
+          setIsLoggedIn(true);
+          setCurrentUser(data.user);
+          setCurrentView(
+            data.user === 'sheena' || data.user === 'savneet' ? 'participants' : 'dashboard'
+          );
+          localStorage.setItem('isLoggedIn', 'true');
+          localStorage.setItem('currentUser', data.user);
+        } else {
+          setIsLoggedIn(false);
+          setCurrentUser('');
+          localStorage.removeItem('isLoggedIn');
+          localStorage.removeItem('currentUser');
+        }
+      } catch {
+        if (!active) return;
+        setIsLoggedIn(false);
+        setCurrentUser('');
+      } finally {
+        if (active) setIsVerifyingSession(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, []);
+
   useEffect(() => {
     if (!isLoggedIn) return;
-    const q = query(collection(db, 'participants'));
-    const unsubscribe = onSnapshot(q, (snapshot) => {
+    const isAdminUser = currentUser === 'admin' || currentUser === 'marketing@xmonks.com';
+    const unsubscribe = subscribeParticipants((rawDocs) => {
       const batches = new Set<string>();
       const parts: any[] = [];
       const docsToBackfill: string[] = [];
-      snapshot.forEach((docSnap) => {
-        const data = docSnap.data();
+      rawDocs.forEach((data) => {
         const rawProgramCategory = typeof data.programCategory === 'string' ? data.programCategory.trim() : '';
         if (!rawProgramCategory) {
-          docsToBackfill.push(docSnap.id);
+          docsToBackfill.push(data.id);
         }
         parts.push({
-          id: docSnap.id,
           ...data,
+          id: data.id,
           programCategory: normalizeProgramCategory(data.programCategory),
         });
         if (data.batchNumber) {
@@ -206,7 +239,8 @@ export default function App() {
       setParticipants(parts);
       setAvailableBatches(Array.from(batches).sort((a, b) => parseInt(a) - parseInt(b)));
 
-      if (!hasBackfilledProgramCategoryRef.current && docsToBackfill.length > 0) {
+      // Side-effect backfill only runs for admin sessions and never retries in an error loop
+      if (isAdminUser && !hasBackfilledProgramCategoryRef.current && docsToBackfill.length > 0) {
         hasBackfilledProgramCategoryRef.current = true;
         (async () => {
           try {
@@ -222,7 +256,6 @@ export default function App() {
             }
           } catch (err) {
             console.error("Failed to backfill programCategory:", err);
-            hasBackfilledProgramCategoryRef.current = false;
           }
         })();
       }
@@ -264,42 +297,46 @@ export default function App() {
     }
   }, [selectedBatch, participants]);
 
-  const handleLogin = (e: React.FormEvent) => {
+  const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
-    const creds: Record<string, string> = {
-      'admin': 'nimda', // Master Admin
-      'marketing@xmonks.com': 'nimda', // Marketing Admin
-      'Aakib': 'bikkA',
-      'Saurav': 'varuaS',
-      'Rejna': 'anjeR',
-      'Preeti': 'iteerP',
-      'Sheena': 'frm@xmonks.com',
-      'sheena': 'Sheena@123',
-      'savneet': 'savneet@123',
-      'Vikram': 'markiV'
-    };
-
-    if (creds[username] && creds[username] === password) {
-      setIsLoggedIn(true);
-      setCurrentUser(username);
-      setCurrentView(
-        username === 'sheena' || username === 'savneet' ? 'participants' : 'dashboard'
-      );
-      localStorage.setItem("isLoggedIn", "true");
-      localStorage.setItem("currentUser", username);
-      setLoginError("");
-      void logActivity({
-        actor: username,
-        area: 'auth',
-        action: 'Signed in',
-        summary: `${username} signed in to the portal`,
+    if (isLoggingIn) return;
+    setIsLoggingIn(true);
+    setLoginError("");
+    try {
+      const res = await fetch('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ username, password }),
       });
-    } else {
-      setLoginError("Invalid username or password.");
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data?.authenticated && data?.user) {
+        setIsLoggedIn(true);
+        setCurrentUser(data.user);
+        setCurrentView(
+          data.user === 'sheena' || data.user === 'savneet' ? 'participants' : 'dashboard'
+        );
+        localStorage.setItem("isLoggedIn", "true");
+        localStorage.setItem("currentUser", data.user);
+        setPassword("");
+        setLoginError("");
+        void logActivity({
+          actor: data.user,
+          area: 'auth',
+          action: 'Signed in',
+          summary: `${data.user} signed in to the portal`,
+        });
+      } else {
+        setLoginError(data?.error || "Invalid username or password.");
+      }
+    } catch {
+      setLoginError("Unable to reach authentication server.");
+    } finally {
+      setIsLoggingIn(false);
     }
   };
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
     const actor = currentUser;
     hasBackfilledProgramCategoryRef.current = false;
     setIsLoggedIn(false);
@@ -308,6 +345,11 @@ export default function App() {
     localStorage.removeItem("currentUser");
     setUsername("");
     setPassword("");
+    try {
+      await fetch('/api/auth/logout', { method: 'POST', credentials: 'include' });
+    } catch {
+      // ignore network error on logout
+    }
     if (actor) {
       void logActivity({
         actor,
@@ -608,7 +650,14 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-[#f8fafc] text-[#1e293b] font-sans selection:bg-blue-100">
-      {!isLoggedIn ? (
+      {isVerifyingSession ? (
+        <div className="min-h-screen flex items-center justify-center bg-slate-50">
+          <div className="flex flex-col items-center gap-3">
+            <Loader2 className="w-8 h-8 animate-spin text-blue-600" />
+            <p className="text-xs font-semibold text-slate-500">Verifying portal session...</p>
+          </div>
+        </div>
+      ) : !isLoggedIn ? (
         <div className="min-h-screen flex flex-col md:flex-row bg-white">
           {/* Left Side: Image */}
           <div className="hidden md:block md:w-1/2 lg:w-3/5 relative overflow-hidden">
