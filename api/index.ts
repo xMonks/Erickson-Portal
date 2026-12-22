@@ -7,20 +7,18 @@ import { readFileSync } from "fs";
 import path from "path";
 import { initializeApp } from "firebase/app";
 import { getFirestore, collection, getDocs, doc, getDoc, setDoc } from "firebase/firestore";
-import { registerJourneyReminderService } from "../src/shared/journeyReminderService";
 import {
+  registerJourneyReminderService,
   getEmailSendersConfig as getSharedEmailSendersConfig,
   getTransporterForSender as getSharedTransporterForSender,
   invalidateEmailConfigCache,
   isGmailAuthError,
   sendMailWithFallback,
-} from "../src/shared/emailTransport";
-import { registerBulkEmailRoutes } from "../src/shared/bulkEmailService";
-import {
+  registerBulkEmailRoutes,
   registerAuthAndSecurityMiddleware,
   sanitizeZohoAccountsDomain,
   sanitizeZohoApiDomain,
-} from "../src/shared/authService";
+} from "./_shared.mjs";
 
 const app = express();
 

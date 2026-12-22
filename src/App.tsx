@@ -307,7 +307,7 @@ export default function App() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
-        body: JSON.stringify({ username, password }),
+        body: JSON.stringify({ username: username.trim(), password }),
       });
       const data = await res.json().catch(() => ({}));
       if (res.ok && data?.authenticated && data?.user) {
@@ -327,7 +327,12 @@ export default function App() {
           summary: `${data.user} signed in to the portal`,
         });
       } else {
-        setLoginError(data?.error || "Invalid username or password.");
+        const msg =
+          data?.error ||
+          (res.status >= 500
+            ? `Authentication server error (HTTP ${res.status}).`
+            : "Invalid username or password.");
+        setLoginError(msg);
       }
     } catch {
       setLoginError("Unable to reach authentication server.");

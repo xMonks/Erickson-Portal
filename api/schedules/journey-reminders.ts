@@ -3,7 +3,7 @@ import { readFileSync } from "fs";
 import path from "path";
 import { initializeApp, getApps } from "firebase/app";
 import { getFirestore } from "firebase/firestore";
-import { runJourneyReminderSweep } from "../../src/shared/journeyReminderCore";
+import { runJourneyReminderSweep } from "../_shared.mjs";
 
 function getFirestoreDb() {
   const configPath = path.join(process.cwd(), "firebase-applet-config.json");

@@ -218,7 +218,7 @@ const ADMIN_ONLY_API_PREFIXES = [
 
 export function registerAuthAndSecurityMiddleware(app: Express) {
   app.post("/api/auth/login", (req: Request, res: Response) => {
-    const username = typeof req.body?.username === "string" ? req.body.username : "";
+    const username = typeof req.body?.username === "string" ? req.body.username.trim() : "";
     const password = typeof req.body?.password === "string" ? req.body.password : "";
 
     const user = PORTAL_USERS[username];
